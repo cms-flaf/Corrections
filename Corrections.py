@@ -496,6 +496,12 @@ class Corrections:
                 producer = params["normCacheProducer"]
                 producers = self.global_params["payload_producers"]
                 bins = producers[producer]["bins"]
+                if isinstance(bins.get("groups"), dict):
+                    # compact form (channel groups x nJet range), expanded by FLAF into the
+                    # same {<group>_<n>: cut} cells the BtagShape producer used
+                    from FLAF.Analysis.BtagShapeNorm import expand_bins
+
+                    bins = expand_bins(bins)
                 if producer not in self.aggregated_caches:
                     raise RuntimeError(
                         f"Aggregated cache for producer '{producer}' was not provided to "
