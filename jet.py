@@ -371,21 +371,35 @@ class JetCorrProducer:
                                                                                                                        GenJet_pt, GenJet_eta, GenJet_phi, Jet_genJetIdx)""",
             )
 
-            df = df.Define(
-                "FatJet_p4_shifted_map",
-                f"""{self.provider.ref}->getShiftedP4_FatJet(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass,
-                                                                                                                       FatJet_rawFactor, FatJet_area, Rho_fixedGridRhoFastjetAll, event, {apply_jer},
-                                                                                                                       {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix},
-                                                                                                                       GenJetAK8_pt, GenJetAK8_eta, GenJetAK8_phi, FatJet_genJetAK8Idx)""",
-            )
         else:
             df = df.Define(
                 "Jet_p4_shifted_map",
                 f"""{self.provider.ref}->getShiftedP4_Jet(Jet_pt, Jet_eta, Jet_phi, Jet_mass, Jet_rawFactor, Jet_area, Rho_fixedGridRhoFastjetAll, event, {apply_jer}, {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix})""",
             )
+        fatjet_args = f"Rho_fixedGridRhoFastjetAll, event, {apply_jer}, {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix}"
+        if not self.isData:
+            fatjet_args += (
+                ", GenJetAK8_pt, GenJetAK8_eta, GenJetAK8_phi, FatJet_genJetAK8Idx"
+            )
+        with_subjets = self.hasSubJets(df)
+        if with_subjets:
+            # AK8 jets, soft-drop subjets and soft-drop mass in every variation (getShiftedP4_FatJetWithSubJets).
+            # FatJet_msoftdrop becomes the Central rebuild; the NanoAOD value is kept as FatJet_msoftdrop_nano.
+            df = df.Define("FatJet_msoftdrop_nano", "FatJet_msoftdrop")
+            df = df.Define(
+                "FatJet_shifts",
+                f"""{self.provider.ref}->getShiftedP4_FatJetWithSubJets(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass,
+                    FatJet_rawFactor, FatJet_area, FatJet_msoftdrop_nano, FatJet_subJetIdx1, FatJet_subJetIdx2,
+                    SubJet_pt, SubJet_eta, SubJet_phi, SubJet_mass, SubJet_rawFactor, {fatjet_args})""",
+            )
+            df = df.Define("FatJet_p4_shifted_map", "FatJet_shifts.fatjet_p4")
+            df = df.Define("SubJet_p4_shifted_map", "FatJet_shifts.subjet_p4")
+            df = df.Define("FatJet_msoftdrop_shifted_map", "FatJet_shifts.msoftdrop")
+        else:
             df = df.Define(
                 "FatJet_p4_shifted_map",
-                f"""{self.provider.ref}->getShiftedP4_FatJet(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass, FatJet_rawFactor, FatJet_area, Rho_fixedGridRhoFastjetAll, event, {apply_jer}, {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix})""",
+                f"""{self.provider.ref}->getShiftedP4_FatJet(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass,
+                    FatJet_rawFactor, FatJet_area, {fatjet_args})""",
             )
         class_name = "JetCorrectionProvider"
 
@@ -403,6 +417,8 @@ class JetCorrProducer:
                 source += "year"
             updateSourceDict(source_dict, source_eff, "Jet")
             updateSourceDict(source_dict, source_eff, "FatJet")
+            if with_subjets:
+                updateSourceDict(source_dict, source_eff, "SubJet")
             for scale in getScales(source):
                 syst_name = getSystName(source_eff, scale)
                 df = df.Define(
@@ -420,8 +436,28 @@ class JetCorrProducer:
                     f"FatJet_p4_{syst_name}_delta",
                     f"FatJet_p4_{syst_name} - FatJet_p4_{nano}",
                 )
+                if with_subjets:
+                    key = f"{{::correction::{class_name}::UncSource::{source}, ::correction::UncScale::{scale}}}"
+                    df = df.Define(
+                        f"SubJet_p4_{syst_name}", f"SubJet_p4_shifted_map.at({key})"
+                    )
+                    # FLAF's SelectRecoP4 takes FatJet_msoftdrop from this column in the tree of the variation.
+                    df = df.Define(
+                        f"FatJet_msoftdrop_{syst_name}",
+                        f"FatJet_msoftdrop_shifted_map.at({key})",
+                    )
+        if with_subjets:
+            df = df.Redefine("FatJet_msoftdrop", f"FatJet_msoftdrop_{central}")
 
         return df, source_dict
+
+    @staticmethod
+    def hasSubJets(df):
+        columns = set(str(c) for c in df.GetColumnNames())
+        needed = ["FatJet_msoftdrop", "FatJet_subJetIdx1", "FatJet_subJetIdx2"] + [
+            f"SubJet_{v}" for v in ["pt", "eta", "phi", "mass", "rawFactor"]
+        ]
+        return all(c in columns for c in needed)
 
     def getEnergyResolution(self, df):
         df = df.Define(
