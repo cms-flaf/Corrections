@@ -5,6 +5,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "correction.h"
 
@@ -21,6 +22,8 @@ namespace correction {
     using RVecB = ROOT::VecOps::RVec<bool>;
     using RVecVecI = ROOT::VecOps::RVec<RVecI>;
     using RVecLV = ROOT::VecOps::RVec<LorentzVectorM>;
+    // correctionlib >= 2.8 accepts int64_t in Variable::Type; CMSSW's correctionlib 2.7 uses int.
+    using CorrectionInt = std::conditional_t<std::is_constructible_v<Variable::Type, int64_t>, int64_t, int>;
 
     enum class UncScale : int {
         Down = -1,

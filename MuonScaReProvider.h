@@ -40,8 +40,8 @@ namespace correction {
                              const int Muon_charge,
                              const unsigned char Muon_nTrackerLayers,
                              const bool is_data,
-                             const int evtNumber,
-                             const int lumiNumber,
+                             const int64_t evtNumber,
+                             const int64_t lumiNumber,
                              UncSource source,
                              UncScale scale,
                              bool useVXBS = false) const {
@@ -73,8 +73,8 @@ namespace correction {
                      const RVecI& Muon_charge,
                      const RVecUC& Muon_nTrackerLayers,
                      const bool is_data,
-                     const int evtNumber,
-                     const int lumiNumber,
+                     const int64_t evtNumber,
+                     const int64_t lumiNumber,
                      UncSource source,
                      UncScale scale,
                      bool useVXBS = false) const {
@@ -104,12 +104,59 @@ namespace correction {
             return out;
         }
 
+        // Hybrid BSC/Nano muon pT selection: use beamspot-constrained pT + VXBS ScaRe payload when
+        // bsConstrainedChi2 < max_chi2 (and bsConstrainedPt > 0), otherwise fall back to standard
+        // NanoAOD pT + regular ScaRe payload.
+        RVecLV getES_hybrid(const RVecI& id_selection,
+                            const RVecF& Muon_pt,
+                            const RVecF& Muon_bsConstrainedPt,
+                            const RVecF& Muon_bsConstrainedChi2,
+                            const RVecF& Muon_eta,
+                            const RVecF& Muon_phi,
+                            const RVecF& Muon_mass,
+                            const RVecI& Muon_charge,
+                            const RVecUC& Muon_nTrackerLayers,
+                            const bool is_data,
+                            const int64_t evtNumber,
+                            const int64_t lumiNumber,
+                            UncSource source,
+                            UncScale scale,
+                            float max_chi2 = 30.f) const {
+            const size_t nMuons = Muon_pt.size();
+            RVecLV out(nMuons);
+
+            for (size_t i = 0; i < nMuons; ++i) {
+                const bool use_vxbs = std::isfinite(Muon_bsConstrainedChi2[i]) && Muon_bsConstrainedChi2[i] >= 0.f &&
+                                      Muon_bsConstrainedChi2[i] < max_chi2 && Muon_bsConstrainedPt[i] > 0.f;
+                const float raw_pt = use_vxbs ? Muon_bsConstrainedPt[i] : Muon_pt[i];
+                if (id_selection[i] <= 0) {
+                    out[i] = LorentzVectorM(raw_pt, Muon_eta[i], Muon_phi[i], Muon_mass[i]);
+                } else {
+                    out[i] = getES(raw_pt,
+                                   Muon_eta[i],
+                                   Muon_phi[i],
+                                   Muon_mass[i],
+                                   Muon_charge[i],
+                                   Muon_nTrackerLayers[i],
+                                   is_data,
+                                   evtNumber,
+                                   lumiNumber,
+                                   source,
+                                   scale,
+                                   use_vxbs);
+                }
+            }
+
+            return out;
+        }
+
       private:
         std::unique_ptr<CorrectionSet> cset;
         std::unique_ptr<CorrectionSet> cset_vxbs;
 
       private:
-        double get_rndm(double eta, double phi, float nL, int evtNumber, int lumiNumber, bool useVXBS = false) const {
+        double get_rndm(
+            double eta, double phi, float nL, int64_t evtNumber, int64_t lumiNumber, bool useVXBS = false) const {
             const auto& cs = getCSet(useVXBS);
             // obtain parameters from correctionlib
             double mean = cs.at("cb_params")->evaluate({abs(eta), nL, 0});
@@ -119,7 +166,9 @@ namespace correction {
 
             // instantiate CB and get random number following the CB
             analysis::CrystalBall cb(mean, sigma, alpha, n);
-            double rndm = cs.at("RandomSmearing")->evaluate({(int)evtNumber, (int)lumiNumber, phi});
+            double rndm =
+                cs.at("RandomSmearing")
+                    ->evaluate({static_cast<CorrectionInt>(evtNumber), static_cast<CorrectionInt>(lumiNumber), phi});
             return cb.invcdf(rndm);
         }
 
@@ -155,8 +204,8 @@ namespace correction {
                         double eta,
                         double phi,
                         float nL,
-                        int evtNumber,
-                        int lumiNumber,
+                        int64_t evtNumber,
+                        int64_t lumiNumber,
                         bool useVXBS = false,
                         double low_pt_threshold = 20) const {
             // load correction values
