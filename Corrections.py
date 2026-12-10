@@ -215,6 +215,7 @@ class Corrections:
         self.puJetID_ = None
         self.jet_ = None
         self.fatjet_ = None
+        self.fatjet_mass_ = None
         self.Vpt_ = None
         self.JetVetoMap_ = None
         self.btag_shape_norm_ = None
@@ -381,6 +382,14 @@ class Corrections:
         return self.fatjet_
 
     @property
+    def fatjet_mass(self):
+        if self.fatjet_mass_ is None:
+            from .fatjet_mass import FatJetMassProducer
+
+            self.fatjet_mass_ = FatJetMassProducer(self.to_apply.get("fatjet_mass", {}))
+        return self.fatjet_mass_
+
+    @property
     def btag(self):
         if self.btag_ is None:
             from .btag import bTagCorrProducer
@@ -534,6 +543,9 @@ class Corrections:
             df, source_dict = self.jet.getP4Variations(
                 df, source_dict, apply_jer, apply_jes, apply_jet_horns_fix_
             )
+        # AK8 mass scale and resolution (MC only): after JEC/JER, which they start from.
+        if "fatjet_mass" in self.to_apply and not self.isData:
+            df, source_dict = self.fatjet_mass.getP4Variations(df, source_dict)
         if "muScaRe" in self.to_apply:
             if self.stage == "AnaTuple":
                 df, source_dict = self.muScaRe.getP4Variations(df, source_dict)
