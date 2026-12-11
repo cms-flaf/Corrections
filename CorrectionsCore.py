@@ -37,8 +37,8 @@ pog_folder_names = {
         "2023_Summer23BPix": "Run3-23DSep23-Summer23BPix-NanoAODv12/2026-07-15",
         "2023_Summer23": "Run3-23CSep23-Summer23-NanoAODv12/2026-07-15",
         "2024_Winter24": "Run3-24Prompt-Winter24-NanoAODv14/2025-06-09",
-        "2024_Summer24": "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-06-05",  # https://cms-jerc.web.cern.ch/Recommendations/#2024
-        "2025_Summer24": "Run3-25Prompt-Winter25-NanoAODv15/2026-06-05",  # TMP PATCH # --> Run3-25Prompt-Summer24-NanoAODv15 IS NOT AVAILABLE FOR JME but JME is the only one having Winter25 available. So by the time being we can have this tmp fix
+        "2024_Summer24": "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-07-16",  # https://cms-jerc.web.cern.ch/Recommendations/#2024 (V5 JEC, JRV2 JER)
+        "2025_Summer24": "Run3-25Prompt-Summer24-NanoAODv15/2026-07-16",  # https://cms-jerc.web.cern.ch/Recommendations/#2025 (V3 JEC, JRV2 JER)
         "2025_Winter25": "Run3-25Prompt-Winter25-NanoAODv15/2026-06-05",
         "2026_Summer24": "Run3-26Prompt-Summer24-NanoAODv15/2026-07-15",
     },

@@ -57,8 +57,8 @@ class JetCorrProducer:
         "2022_Summer22EE": "Summer22EE_22Sep2023_JRV2_MC",
         "2023_Summer23BPix": "Summer23BPixPrompt23_RunD_JRV3_MC",
         "2023_Summer23": "Summer23Prompt23_RunCv1234_JRV3_MC",
-        "2024_Summer24": "Summer24Prompt24_JRV1_MC",  # For the time being, use the Summer23BPix JERs for 2024 data. The JER MC_ScaleFactor and MC_PtResolution for the Summer24 samples will be announced soon. from https://cms-jerc.web.cern.ch/Recommendations/#2024_1
-        "2025_Summer24": "Summer24Prompt25_JRV1_MC",  # For the time being, use the Summer23BPix JERs for 2025 data. The JER MC_ScaleFactor and MC_PtResolution for the Winter25 samples will be announced soon.  https://cms-jerc.web.cern.ch/Recommendations/#2025_1 # tmp patch because 2025_Summer24 does not exist
+        "2024_Summer24": "Summer24Prompt24_JRV2_MC",  # https://cms-jerc.web.cern.ch/Recommendations/#2024
+        "2025_Summer24": "Summer24Prompt25_JRV2_MC",  # https://cms-jerc.web.cern.ch/Recommendations/#2025
         "2025_Winter25": "Summer24Prompt25_JRV1_MC",  # For the time being, use the Summer23BPix JERs for 2025 data. The JER MC_ScaleFactor and MC_PtResolution for the Winter25 samples will be announced soon. https://cms-jerc.web.cern.ch/Recommendations/#2025_1
         "2026_Summer24": "Summer24Prompt26_RunBD_JRV1_MC",  # RunC (low PU) has its own JER, but no certified luminosity
     }
@@ -79,11 +79,11 @@ class JetCorrProducer:
             "Summer23Prompt23_V4_MC",
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2023-prebpix
         "2024_Summer24": [
-            "Summer24Prompt24_V3_MC"
+            "Summer24Prompt24_V5_MC"
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2024
         "2025_Summer24": [
-            "Winter25Prompt25_V3_MC"
-        ],  # https://cms-jerc.web.cern.ch/Recommendations/#2025 # tmp patch because 2025_Summer24 does not exist
+            "Summer24Prompt25_V3_MC"
+        ],  # https://cms-jerc.web.cern.ch/Recommendations/#2025
         "2025_Winter25": [
             "Winter25Prompt25_V3_MC"
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2025
@@ -111,10 +111,10 @@ class JetCorrProducer:
             "Summer23Prompt23_V4_DATA",
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2023
         "2024_Summer24": [
-            "Summer24Prompt24_V3_DATA"
+            "Summer24Prompt24_V5_DATA"
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2024
         "2025_Summer24": [
-            "Winter25Prompt25_V3_DATA",
+            "Summer24Prompt25_V3_DATA",
         ],  # 2025 JSON has no per-era Run letter
         "2025_Winter25": [
             "Winter25Prompt25_V3_DATA",
@@ -131,8 +131,8 @@ class JetCorrProducer:
         "2022_Summer22EE": "Summer22EE_22Sep2023_JRV2_MC",
         "2023_Summer23BPix": "Summer23BPixPrompt23_RunD_JRV3_MC",
         "2023_Summer23": "Summer23Prompt23_RunCv1234_JRV3_MC",
-        "2024_Summer24": "Summer24Prompt24_JRV1_MC",  # For the time being, use the Summer23BPix JERs for 2024 data. The JER MC_ScaleFactor and MC_PtResolution for the Summer24 samples will be announced soon. from https://cms-jerc.web.cern.ch/Recommendations/#2024_1
-        "2025_Summer24": "Summer24Prompt25_JRV1_MC",  # For the time being, use the Summer23BPix JERs for 2025 data. The JER MC_ScaleFactor and MC_PtResolution for the Winter25 samples will be announced soon.  https://cms-jerc.web.cern.ch/Recommendations/#2025_1 # tmp patch because 2025_Summer24 does not exist
+        "2024_Summer24": "Summer24Prompt24_JRV2_MC",  # https://cms-jerc.web.cern.ch/Recommendations/#2024
+        "2025_Summer24": "Summer24Prompt25_JRV2_MC",  # https://cms-jerc.web.cern.ch/Recommendations/#2025
         "2025_Winter25": "Summer24Prompt25_JRV1_MC",  # For the time being, use the Summer23BPix JERs for 2025 data. The JER MC_ScaleFactor and MC_PtResolution for the Winter25 samples will be announced soon. https://cms-jerc.web.cern.ch/Recommendations/#2025_1
         "2026_Summer24": "Summer24Prompt26_RunBD_JRV1_MC",  # RunC (low PU) has its own JER, but no certified luminosity
     }
@@ -147,11 +147,11 @@ class JetCorrProducer:
             "Summer23Prompt23_V4_MC",
         ],  # Summer23Prompt23_V3_MC should be there (https://cms-jerc.web.cern.ch/Recommendations/#2023) but it does not find any key, so keep v2 for the moment... https://cms-jerc.web.cern.ch/Recommendations/#2023
         "2024_Summer24": [
-            "Summer24Prompt24_V3_MC"
+            "Summer24Prompt24_V5_MC"
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2024
         "2025_Summer24": [
-            "Winter25Prompt25_V3_MC"
-        ],  # https://cms-jerc.web.cern.ch/Recommendations/#2024 # tmp patch because 2025_Summer24 does not exist
+            "Summer24Prompt25_V3_MC"
+        ],  # https://cms-jerc.web.cern.ch/Recommendations/#2025
         "2025_Winter25": [
             "Winter25Prompt25_V3_MC"
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2024
@@ -176,10 +176,10 @@ class JetCorrProducer:
             "Summer22EE_22Sep2023_V4_DATA",
         ],
         "2024_Summer24": [
-            "Summer24Prompt24_V3_DATA"
+            "Summer24Prompt24_V5_DATA"
         ],  # https://cms-jerc.web.cern.ch/Recommendations/#2024
         "2025_Summer24": [
-            "Winter25Prompt25_V3_DATA",
+            "Summer24Prompt25_V3_DATA",
         ],
         "2025_Winter25": [
             "Winter25Prompt25_V3_DATA",
@@ -237,6 +237,10 @@ class JetCorrProducer:
         jersmear_path = JetCorrProducer.jersmear_jsonPath
         jetsmear_jsonFile = os.path.join(os.environ["ANALYSIS_PATH"], jersmear_path)
         year = campaign.split("_")[0]
+        if campaign == "2022_Summer22EE":
+            year = "2022EE"
+        elif campaign == "2023_Summer23BPix":
+            year = "2023BPix"
         jec_tag_map = (
             JetCorrProducer.jec_tag_map_data
             if self.isData

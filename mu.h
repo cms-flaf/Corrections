@@ -5,6 +5,21 @@
 
 namespace correction {
 
+    // MUO JSONs use signed `eta` (most Run 2/3 muon_Z, muon_JPsi, 2016-2024 muon_HighPt) or
+    // `abseta` (e.g. 2025 muon_HighPt). Inspect the correction's first input so signed-eta maps
+    // are never evaluated with |eta|, which would drop eta asymmetries.
+    inline double evalMuonEtaInput(const Correction::Ref& corr,
+                                   double eta,
+                                   bool clamp_inputs,
+                                   double max_abs_eta = 2.4) {
+        const bool use_abseta = !corr->inputs().empty() && corr->inputs()[0].name() == "abseta";
+        if (use_abseta) {
+            const double abseta = std::abs(eta);
+            return clamp_inputs ? clampToRange(abseta, 0., max_abs_eta) : abseta;
+        }
+        return clamp_inputs ? clampToRange(eta, -max_abs_eta, max_abs_eta) : eta;
+    }
+
     class MuCorrProvider {
       public:
         enum class UncSource : int {
@@ -299,18 +314,18 @@ namespace correction {
             const std::string& scale_str = getScaleStr(muID_scale);
             if (source == UncSource::NUM_TrackerMuons_DEN_genTracks) {
                 //const std::string& reco_scale_str = scale==UncScale::Central ? "nominal" : scale_str;
+                const auto& corr = muIDCorrections.at(getUncSourceName(source));
                 return (muon_p4.Pt() >= 10 && muon_p4.Pt() < 200)
-                           ? muIDCorrections.at(getUncSourceName(source))->evaluate({abs(muon_p4.Eta()), 50., scale_str})
+                           ? corr->evaluate({evalMuonEtaInput(corr, muon_p4.Eta(), clamp_inputs), 50., scale_str})
                            : 1.;
             }
             static const double pt_low = 15.0;
             const double muon_pt = std::max(pt_low, muon_p4.pt());
-            // muon_Z ID/iso SF binning: |eta| in [0, 2.4), flow "error".
+            // muon_Z ID/iso SF binning: eta in [-2.4, 2.4) (or |eta| in [0, 2.4)), flow "error".
             // Only shifted trees clamp; central inputs are exact and must stay strict.
-            const double muon_abseta =
-                clamp_inputs ? clampToRange(std::abs(muon_p4.Eta()), 0., 2.4) : std::abs(muon_p4.Eta());
-            const float corr_SF =
-                corrections_->at(getUncSourceName(source))->evaluate({muon_abseta, muon_pt, scale_str});
+            const auto& corr = corrections_->at(getUncSourceName(source));
+            const double muon_eta = evalMuonEtaInput(corr, muon_p4.Eta(), clamp_inputs);
+            const float corr_SF = corr->evaluate({muon_eta, muon_pt, scale_str});
             return source == UncSource::Central ? 1. : corr_SF;
         }
         //Check range, but if it is out of range it is still valid and return 1.
@@ -552,7 +567,8 @@ namespace correction {
                               const bool Muon_highPtId,
                               const bool Muon_MediumPtId,
                               UncSource source,
-                              UncScale scale) const {
+                              UncScale scale,
+                              bool clamp_inputs = false) const {
             const UncScale muID_scale = sourceApplies(source,
                                                       Muon_pfRelIso04_all,
                                                       Muon_TightId,
@@ -565,14 +581,16 @@ namespace correction {
             const std::string& scale_str = getScaleStr(muID_scale);
             const auto mu_p = std::hypot(muon_p4.Px(), muon_p4.Py(), muon_p4.Pz());
             if (source == UncSource::NUM_GlobalMuons_DEN_TrackerMuonProbes) {
-                return (muon_p4.Pt() >= 200) ? highPtmuCorrections.at(getUncSourceName(source))
-                                                   ->evaluate({abs(muon_p4.Eta()), mu_p, scale_str})
-                                             : 1.;
+                const auto& corr = highPtmuCorrections.at(getUncSourceName(source));
+                return (muon_p4.Pt() >= 200)
+                           ? corr->evaluate({evalMuonEtaInput(corr, muon_p4.Eta(), clamp_inputs), mu_p, scale_str})
+                           : 1.;
             }
             static const double pt_low = 50.0;
             const double muon_pt = std::max(pt_low, muon_p4.pt());
+            const auto& corr = highPtmuCorrections.at(getUncSourceName(source));
             const float corr_SF =
-                highPtmuCorrections.at(getUncSourceName(source))->evaluate({abs(muon_p4.Eta()), muon_pt, scale_str});
+                corr->evaluate({evalMuonEtaInput(corr, muon_p4.Eta(), clamp_inputs), muon_pt, scale_str});
             return source == UncSource::Central ? 1. : corr_SF;
         }
 
@@ -670,16 +688,18 @@ namespace correction {
                              const bool Muon_highPtId,
                              const bool Muon_MediumId,
                              UncSource source,
-                             UncScale scale) const {
+                             UncScale scale,
+                             bool clamp_inputs = false) const {
             const UncScale muID_scale =
                 sourceApplies(
                     source, Muon_pfRelIso04_all, Muon_TightId, muon_p4.Pt(), Muon_tkRelIso, Muon_highPtId, Muon_MediumId)
                     ? scale
                     : UncScale::Central;
             const std::string& scale_str = getScaleStr(muID_scale);
-            return source == UncSource::Central ? 1.
-                                                : lowPtmuCorrections.at(getUncSourceName(source))
-                                                      ->evaluate({abs(muon_p4.Eta()), muon_p4.Pt(), scale_str});
+            if (source == UncSource::Central)
+                return 1.;
+            const auto& corr = lowPtmuCorrections.at(getUncSourceName(source));
+            return corr->evaluate({evalMuonEtaInput(corr, muon_p4.Eta(), clamp_inputs), muon_p4.Pt(), scale_str});
         }
 
       private:

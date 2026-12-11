@@ -604,9 +604,10 @@ class MuCorrProducer:
                         f"{branch_name}_double",
                         f"""{legType} == Leg::mu && ({genMatch_bool})
                             ? {self.highPt_provider.ref}->getHighPtMuonSF(
-                                {p4}, {pfRelIso04_all}, {tightId}, {highPtId}, {tkRelIso}, {mediumId},
+                                {p4}, {pfRelIso04_all}, {tightId}, {tkRelIso}, {highPtId}, {mediumId},
                                 ::correction::HighPtMuCorrProvider::UncSource::{source},
-                                ::correction::UncScale::{scale})
+                                ::correction::UncScale::{scale},
+                                {'false' if isCentral else 'true'})
                             : 1.""",
                     )
 
@@ -676,7 +677,8 @@ class MuCorrProducer:
                             ? {self.lowPt_provider.ref}->getLowPtMuonSF(
                                 {p4}, {pfRelIso04_all}, {tightId}, {tkRelIso}, {highPtId}, {mediumId},
                                 ::correction::LowPtMuCorrProvider::UncSource::{source},
-                                ::correction::UncScale::{scale})
+                                ::correction::UncScale::{scale},
+                                {'false' if isCentral else 'true'})
                             : 1.""",
                     )
 

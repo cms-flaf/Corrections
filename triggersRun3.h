@@ -101,9 +101,11 @@ namespace correction {
                          const std::string& ele_trg_key_data,
                          const std::string& tau_trg_key,
                          const std::string& jet_trg_key,
-                         const std::string& campaign)
+                         const std::string& campaign,
+                         const std::string& muon_trg_sf_file = "")
             :  // TrigCorrProvider(const std::string& muon_trg_file, const std::string& ele_trg_file, const std::string& muon_trg_key, const std::string& ele_trg_key, const std::string& era) :
               mutrgcorrections_(CorrectionSet::from_file(muon_trg_file)),
+              mutrg_sf_corrections_(muon_trg_sf_file.empty() ? nullptr : CorrectionSet::from_file(muon_trg_sf_file)),
               etrgcorrections_(CorrectionSet::from_file(ele_trg_file)),
               tautrgcorrections_(CorrectionSet::from_file(tau_trg_file)),
               ditauJet_trgcorrections_(CorrectionSet::from_file(ditauJet_trg_file)),
@@ -112,21 +114,22 @@ namespace correction {
             if (campaign == "2022_Summer22" || campaign == "2022_Summer22EE" || campaign == "2023_Summer23" ||
                 campaign == "2023_Summer23BPix" || campaign == "2024_Summer24" || campaign == "2025_Summer24" ||
                 campaign == "2025_Winter25" || campaign == "2026_Summer24") {
-                // muTrgCorrections["Central"]=mutrgcorrections_->at(muon_trg_key);
-                // muTrgCorrections["Central"]=mutrgcorrections_->at(muon_trg_key);
-
-                // bbWW is still using the SF method (not Eff method)
-                // This means we still need the base key (not mc or data)
-                // To fit in, we will still use mc/data keys (they will be the same)
-                // And we will just load the MC one as the default
-                if (muon_trg_key_mc != "None")
-                    muTrgCorrections["Central"] = mutrgcorrections_->at(muon_trg_key_mc);
+                // SF mode (bbWW, H_mumu) uses the official MUO muon_Z.json.gz (signed eta, per-era);
+                // efficiency mode (bbtautau, *_MCeff/*_DATAeff keys) uses the local wEff JSON.
+                const bool is_mu_eff_key =
+                    muon_trg_key_mc.size() >= 3 && muon_trg_key_mc.compare(muon_trg_key_mc.size() - 3, 3, "eff") == 0;
+                if (muon_trg_key_mc != "None") {
+                    if (!is_mu_eff_key && mutrg_sf_corrections_) {
+                        muTrgCorrections["Central"] = mutrg_sf_corrections_->at(muon_trg_key_mc);
+                    } else {
+                        muTrgCorrections["Central"] = mutrgcorrections_->at(muon_trg_key_mc);
+                        muTrgCorrections_Mc["Central"] = mutrgcorrections_->at(muon_trg_key_mc);
+                    }
+                }
                 if (ele_trg_key_mc != "None")
                     eleTrgCorrections["Central"] = etrgcorrections_->at(ele_trg_key_mc);
 
-                if (muon_trg_key_mc != "None")
-                    muTrgCorrections_Mc["Central"] = mutrgcorrections_->at(muon_trg_key_mc);
-                if (muon_trg_key_data != "None")
+                if (muon_trg_key_data != "None" && (is_mu_eff_key || !mutrg_sf_corrections_))
                     muTrgCorrections_Data["Central"] = mutrgcorrections_->at(muon_trg_key_data);
                 if (tau_trg_key != "None")
                     tauTrgCorrections["Central"] = tautrgcorrections_->at(tau_trg_key);
@@ -368,23 +371,37 @@ namespace correction {
                           ->evaluate({year, scale_str, Working_Point, part_p4.Eta(), part_p4.Pt()});
             return corr_SF;
         }
+        static float evalMuTrgSF(const Correction::Ref& corr,
+                                 const LorentzVectorM& part_p4,
+                                 const std::string& scale_str,
+                                 bool clamp_inputs) {
+            // IsoMu24 SF binning: eta in [-2.4, 2.4) (official muon_Z.json.gz) or |eta| in [0, 2.4)
+            // (legacy abseta maps), pt in [26, inf), flow "error".
+            // Only shifted trees clamp; central inputs are exact and must stay strict.
+            const bool use_abseta = !corr->inputs().empty() && corr->inputs()[0].name() == "abseta";
+            double eta_val = use_abseta ? std::abs(part_p4.Eta()) : static_cast<double>(part_p4.Eta());
+            double pt = part_p4.Pt();
+            if (clamp_inputs) {
+                eta_val = use_abseta ? clampToRange(eta_val, 0., 2.4) : clampToRange(eta_val, -2.4, 2.4);
+                pt = clampToRange(pt, 26., std::numeric_limits<double>::infinity());
+            }
+            return corr->evaluate({eta_val, pt, scale_str});
+        }
         float getSF_singleIsoMu(const LorentzVectorM& part_p4,
                                 std::string year,
                                 UncSource source,
                                 UncScale scale,
                                 bool clamp_inputs = false) const {
-            float corr_SF = 1;
             const std::string& scale_str = getMuScaleStr(scale);
-            // IsoMu24 SF binning: |eta| in [0, 2.4), pt in [26, inf), flow "error".
-            // Only shifted trees clamp; central inputs are exact and must stay strict.
-            double abseta = std::abs(part_p4.Eta());
-            double pt = part_p4.Pt();
-            if (clamp_inputs) {
-                abseta = clampToRange(abseta, 0., 2.4);
-                pt = clampToRange(pt, 26., std::numeric_limits<double>::infinity());
-            }
-            corr_SF = muTrgCorrections.at(getUncSourceName(source))->evaluate({abseta, pt, scale_str});
-            return corr_SF;
+            return evalMuTrgSF(muTrgCorrections.at(getUncSourceName(source)), part_p4, scale_str, clamp_inputs);
+        }
+        float getSF_singleIsoMu_key(const LorentzVectorM& part_p4,
+                                    const std::string& corr_key,
+                                    UncScale scale,
+                                    bool clamp_inputs = false) const {
+            const std::string& scale_str = getMuScaleStr(scale);
+            const auto& cset = mutrg_sf_corrections_ ? *mutrg_sf_corrections_ : *mutrgcorrections_;
+            return evalMuTrgSF(cset.at(corr_key), part_p4, scale_str, clamp_inputs);
         }
         float getSF_ditau(const LorentzVectorM& part_p4,
                           std::string year,
@@ -421,7 +438,7 @@ namespace correction {
         }
 
       private:
-        std::unique_ptr<CorrectionSet> mutrgcorrections_, etrgcorrections_, tautrgcorrections_,
+        std::unique_ptr<CorrectionSet> mutrgcorrections_, mutrg_sf_corrections_, etrgcorrections_, tautrgcorrections_,
             ditauJet_trgcorrections_, etau_trgcorrections_, mutau_trgcorrections_;
         std::map<std::string, Correction::Ref> muTrgCorrections, eleTrgCorrections, eleTrgCorrections_Mc,
             eleTrgCorrections_Data, tauTrgCorrections, ditauJet_trgCorrections, etau_trgCorrections_Mc,

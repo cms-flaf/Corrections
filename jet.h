@@ -214,7 +214,7 @@ namespace correction {
                                                                            const RVecF& rawFactor_vec,
                                                                            const RVecF& area_vec,
                                                                            const float rho,
-                                                                           int event,
+                                                                           int64_t event,
                                                                            bool apply_jer,
                                                                            bool reapply_jec,
                                                                            bool require_run_number,
@@ -373,8 +373,8 @@ namespace correction {
                         // JER smearing
                         // ------------------------------------------------
 
-                        jersmear_factor =
-                            jersmear_corr->evaluate({corrected_pt, eta, genjet_pt, rho, event, jer_pt_res, jer_sf});
+                        jersmear_factor = jersmear_corr->evaluate(
+                            {corrected_pt, eta, genjet_pt, rho, static_cast<CorrectionInt>(event), jer_pt_res, jer_sf});
 
                         // If jersmear factor is negative, it should be reset to 1
                         // https://cms-jerc.web.cern.ch/JER/#smearing-procedures
@@ -408,7 +408,7 @@ namespace correction {
                         const bool is_fatjet_in_horn = (abs_eta >= 2.5f && abs_eta <= 3.f);
                         const bool has_gen_match = (genjet_pt > 0.f);
 
-                        if (apply_forward_jet_horns_fix && is_fatjet_in_horn && !has_gen_match && year_ != "2025") {
+                        if (apply_forward_jet_horns_fix && is_fatjet_in_horn && !has_gen_match) {
                             jersmear_factor = 1.f;
                         }
 
@@ -451,7 +451,7 @@ namespace correction {
                                                                           const RVecF& Jet_rawFactor,
                                                                           const RVecF& Jet_area,
                                                                           const float rho,
-                                                                          int event,
+                                                                          int64_t event,
                                                                           bool apply_jer,
                                                                           bool reapply_jec,
                                                                           bool require_run_number,
@@ -496,7 +496,7 @@ namespace correction {
                                                                              const RVecF& FatJet_rawFactor,
                                                                              const RVecF& FatJet_area,
                                                                              const float rho,
-                                                                             int event,
+                                                                             int64_t event,
                                                                              bool apply_jer,
                                                                              bool reapply_jec,
                                                                              bool require_run_number,
@@ -597,7 +597,7 @@ namespace correction {
             {UncSource::BBEC1_year, "Regrouped_BBEC1"},
             {UncSource::Absolute_year, "Regrouped_Absolute"},
             {UncSource::EC2_year, "Regrouped_EC2"},
-            {UncSource::HF_year, "Regrouped_RelativeStatHF"},
+            {UncSource::HF_year, "Regrouped_HF"},
             {UncSource::RelativeSample_year, "Regrouped_RelativeSample"}};
     };
 

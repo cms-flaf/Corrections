@@ -419,20 +419,27 @@ class Corrections:
         if self.muScaRe_ is None:
             from .MuonEnergyScale_corr import MuonEnergyScaleProducer
 
-            apply_scare = (
-                self.to_apply["muScaRe"].get("scare_enabled", {}).get(self.stage, True)
-            )
-            apply_FSR = (
-                self.to_apply["muScaRe"].get("fsr_enabled", {}).get(self.stage, False)
-            )
-            id_selection = self.to_apply["muScaRe"].get("id_selection", "Muon_looseId")
+            mu_scare_cfg = self.to_apply["muScaRe"]
+            if "scare_enabled" in mu_scare_cfg:
+                apply_scare = mu_scare_cfg["scare_enabled"].get(self.stage, True)
+            else:
+                apply_scare = mu_scare_cfg.get("apply_scare", True)
+            if "fsr_enabled" in mu_scare_cfg:
+                apply_FSR = mu_scare_cfg["fsr_enabled"].get(self.stage, False)
+            else:
+                apply_FSR = mu_scare_cfg.get("apply_fsr_recovery", False)
+            id_selection = mu_scare_cfg.get("id_selection", "Muon_looseId")
             self.muScaRe_ = MuonEnergyScaleProducer(
                 campaign_names[self.era],
                 self.isData,
-                self.to_apply["muScaRe"].get("mu_pt_for_ScaReApplication", "nano"),
+                mu_scare_cfg.get("mu_pt_for_ScaReApplication", "nano"),
                 apply_scare=apply_scare,
                 apply_fsr_recovery=apply_FSR,
                 id_selection=id_selection,
+                fsr_min_pt=mu_scare_cfg.get("fsr_min_pt", 2.0),
+                fsr_max_dR=mu_scare_cfg.get("fsr_max_dR", 0.4),
+                fsr_max_relIso03=mu_scare_cfg.get("fsr_max_relIso03", 1.8),
+                bsConstrainedChi2_max=mu_scare_cfg.get("bsConstrainedChi2_max", 30.0),
             )
         return self.muScaRe_
 
@@ -574,6 +581,18 @@ class Corrections:
                             df = df.Define(
                                 f"{obj}_p4_{syst_name}", f"{obj}_p4_{suffix}"
                             )
+                        if obj == "Muon":
+                            for aux in (
+                                "Muon_p4_preFSR",
+                                "Muon_pfRelIso04_all_fsrCorr",
+                            ):
+                                if (
+                                    f"{aux}_Central" in df.GetColumnNames()
+                                    and f"{aux}_{syst_name}" not in df.GetColumnNames()
+                                ):
+                                    df = df.Define(
+                                        f"{aux}_{syst_name}", f"{aux}_Central"
+                                    )
         return df, syst_dict
 
     def prepareStitchingVariables(self, df):
