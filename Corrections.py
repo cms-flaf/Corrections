@@ -23,6 +23,40 @@ def _ana_caches_with_denom_key(ana_caches, key):
 
 
 class Corrections:
+    # Corrections that change reconstructed four-momenta, and through them MET: the Central
+    # kinematics and the shape variations defined by applyScaleUncertainties.
+    kinematic_corrections = ("tauES", "eleES", "JEC", "JER", "muScaRe")
+    # Weight corrections that read reconstructed objects. A kinematic variation changes their value,
+    # so they have to be evaluated on the objects of the variation they weight.
+    object_dependent_weights = frozenset(
+        {
+            "tauID",
+            "mu",
+            "ele",
+            "trigger",
+            "btag",
+            "puJetID",
+            "fatjet",
+            "dy_hhbbtautau",
+            "dy_hhbbww",
+        }
+    )
+    # Weight corrections that read only generator- or event-level quantities.
+    event_level_weights = frozenset(
+        {
+            "lumi",
+            "xs",
+            "gen",
+            "base",
+            "Vpt",
+            "pu",
+            "parton_shower",
+            "pdf",
+            "qcd_scale",
+            "top_pt",
+        }
+    )
+
     def __init__(
         self,
         *,
@@ -36,7 +70,11 @@ class Corrections:
         isData,
         trigger_class,
         aggregated_caches=None,
+        apply_kinematic_corrections=False,
     ):
+        # apply_kinematic_corrections: apply the kinematic corrections configured for the analysis at
+        # this stage too, whatever their stages say, to compute kinematic variations downstream of
+        # the AnaTuple production.
         self.global_params = setup.global_params
         # {producer -> localized aggregated-cache file path}, provided by the task layer
         # (law localizes the AnalysisCacheAggregationTask output). Used for version-dependent
@@ -107,7 +145,11 @@ class Corrections:
                             f"correction {corr_name} in {cfg_name}: a shape weight is"
                             " computed at AnaTuple, so its stages must include AnaTuple."
                         )
-                if stage not in corr_stages:
+                applied_here = stage in corr_stages or (
+                    apply_kinematic_corrections
+                    and corr_name in Corrections.kinematic_corrections
+                )
+                if not applied_here:
                     continue
                 if corr_name in self.to_apply or corr_name in disabled_shape_weights:
                     print(
@@ -422,18 +464,19 @@ class Corrections:
             )
         return self.mu_
 
+    def _muScaReOptions(self):
+        params = self.to_apply["muScaRe"]
+        apply_scare = params.get("scare_enabled", {}).get(self.stage, True)
+        apply_FSR = params.get("fsr_enabled", {}).get(self.stage, False)
+        id_selection = params.get("id_selection", "Muon_looseId")
+        return apply_scare, apply_FSR, id_selection
+
     @property
     def muScaRe(self):
         if self.muScaRe_ is None:
             from .MuonEnergyScale_corr import MuonEnergyScaleProducer
 
-            apply_scare = (
-                self.to_apply["muScaRe"].get("scare_enabled", {}).get(self.stage, True)
-            )
-            apply_FSR = (
-                self.to_apply["muScaRe"].get("fsr_enabled", {}).get(self.stage, False)
-            )
-            id_selection = self.to_apply["muScaRe"].get("id_selection", "Muon_looseId")
+            apply_scare, apply_FSR, id_selection = self._muScaReOptions()
             # false (default): one combined ScaRe source; true: MuScale and MuRes
             split_scale_resolution = self.to_apply["muScaRe"].get(
                 "split_scale_resolution", False
@@ -550,10 +593,7 @@ class Corrections:
                 df, source_dict, apply_jer, apply_jes, apply_jet_horns_fix_
             )
         if "muScaRe" in self.to_apply:
-            if self.stage == "AnaTuple":
-                df, source_dict = self.muScaRe.getP4Variations(df, source_dict)
-            else:
-                raise RuntimeError("No known stages for muon ScaRe application")
+            df, source_dict = self.muScaRe.getP4Variations(df, source_dict)
         if (
             "tauES" in self.to_apply
             or "JEC" in self.to_apply
@@ -595,6 +635,65 @@ class Corrections:
                                 f"{obj}_p4_{syst_name}", f"{obj}_p4_{suffix}"
                             )
         return df, syst_dict
+
+    def kinematicInputBranches(self):
+        """Columns the kinematic corrections in to_apply read, besides the four-momenta of the
+        reconstructed collections and of MET that FLAF's CreateRecoP4 builds. An input file that
+        lacks one of them cannot give the kinematic variations."""
+        columns = set()
+        kinematic = [c for c in Corrections.kinematic_corrections if c in self.to_apply]
+        if not kinematic:
+            return []
+        columns.update(["run", "luminosityBlock", "event"])
+        if "tauES" in self.to_apply and not self.isData:
+            # Tau_genMatch is FLAF's generator match, computed on the NanoAOD four-momenta.
+            columns.update(["Tau_decayMode", "Tau_genMatch"])
+        if "eleES" in self.to_apply:
+            columns.update(["Electron_r9", "Electron_superclusterEta"])
+            if self.isData:
+                columns.add("Electron_seedGain")
+        if "JEC" in self.to_apply or "JER" in self.to_apply:
+            columns.update(
+                [
+                    "Jet_rawFactor",
+                    "Jet_area",
+                    "FatJet_rawFactor",
+                    "FatJet_area",
+                    "Rho_fixedGridRhoFastjetAll",
+                ]
+            )
+            if not self.isData:
+                columns.update(
+                    [
+                        "GenJet_pt",
+                        "GenJet_eta",
+                        "GenJet_phi",
+                        "Jet_genJetIdx",
+                        "GenJetAK8_pt",
+                        "GenJetAK8_eta",
+                        "GenJetAK8_phi",
+                        "FatJet_genJetAK8Idx",
+                    ]
+                )
+        if "muScaRe" in self.to_apply:
+            _, apply_FSR, id_selection = self._muScaReOptions()
+            columns.update(
+                ["Muon_charge", "Muon_nTrackerLayers", "Muon_bsConstrainedPt"]
+            )
+            columns.update(re.findall(r"\b[A-Za-z]\w*_\w+\b", id_selection))
+            if apply_FSR:
+                columns.update(
+                    [
+                        "Muon_fsrPhotonIdx",
+                        "FsrPhoton_pt",
+                        "FsrPhoton_eta",
+                        "FsrPhoton_phi",
+                        "FsrPhoton_dROverEt2",
+                        "FsrPhoton_relIso03",
+                        "FsrPhoton_electronIdx",
+                    ]
+                )
+        return sorted(columns)
 
     def prepareStitchingVariables(self, df):
         # Define any columns the stitching processors select on (e.g. a gen-level

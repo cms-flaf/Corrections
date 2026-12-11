@@ -23,6 +23,21 @@ one process each get their own objects. Trigger corrections exist for the Run 3 
 `era` is the FLAF era (`Run3_2022`, …) and `campaign` the POG campaign of the correction files
 (`2022_Summer22`, …); `CorrectionsCore.campaign_names` maps one onto the other.
 
+## Kinematic corrections downstream of the AnaTuple
+
+The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JEC, JER, muScaRe)
+change object four-momenta and, through them, MET; `applyScaleUncertainties` defines their Central
+values and variations. They are usually configured at stage `AnaTuple`.
+- An instance created with `apply_kinematic_corrections=True` applies them at its own stage as well,
+  whatever their configured stages say. FLAF uses this to compute kinematic variations at
+  AnalysisCache and HistTuple.
+- `kinematicInputBranches()` lists the columns they read, beyond the four-momenta built by FLAF's
+  `CreateRecoP4`. An anaTuple has to keep these columns for the variations to be computed on it.
+- Weight corrections are classified as `object_dependent_weights` or `event_level_weights`.
+  - Object-dependent weights read reconstructed objects, so they have to be evaluated on the
+    objects of the variation they weight.
+  - `test_kinematic_corrections.py` checks that every correction the code handles is classified.
+
 Tests: `test_no_global_state.py` and `test_electron_id_sf_year.py` read the sources only; the
 other `test_*.py` need ROOT, correctionlib, `FLAF_PATH` and /cvmfs (an analysis environment).
 The `repo-sanity-checks` workflow runs `test_no_global_state.py` on every pull request, and FLAF's
