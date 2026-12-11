@@ -6,6 +6,9 @@
 - Every correction name the code refers to is classified as kinematic, object-dependent or
   event-level.
 - kinematicInputBranches lists the columns the kinematic corrections read.
+- kinematicRecord gives the options and the providers (payloads by SHA-256) of the kinematic
+  corrections; its key agrees between production and a downstream stage with the same
+  configuration, and differs when an effective option or a payload differs.
 - The data JEC needs no run letter in the eras whose data tags carry none, so the merged "data"
   dataset of the analysis stages works there.
 
@@ -13,7 +16,9 @@ Needs ROOT and an importable FLAF (run inside an analysis environment, source en
 """
 
 import copy
+import hashlib
 import os
+import tempfile
 import re
 import sys
 import types
@@ -245,6 +250,161 @@ class InputBranches(unittest.TestCase):
 
     def test_no_kinematic_corrections(self):
         self.assertEqual(make_corrections("HistTuple").kinematicInputBranches(), [])
+
+
+class Record(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.files = {}
+        for name in [
+            "tau.json",
+            "ele_id.json",
+            "ele_es.json",
+            "jet.json",
+            "smear.json",
+            "mu.json",
+        ]:
+            path = os.path.join(self.tmp.name, name)
+            with open(path, "w") as f:
+                f.write(name)
+            self.files[name] = path
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def stub_providers(self, corrections, files=None):
+        # The producers the record reads, with the constructor arguments the real ones pass.
+        files = files or self.files
+        provider = lambda cpp_class, *args, cpp_args=None: types.SimpleNamespace(
+            provider=types.SimpleNamespace(
+                cpp_class=cpp_class, args=args, cpp_args=cpp_args
+            )
+        )
+        corrections.tau_ = provider(
+            "correction::TauCorrProvider",
+            cpp_args=f'"{files["tau.json"]}", "2018v2p5", {{ {{1, 2}} }}, "2022_postEE"',
+        )
+        corrections.ele_ = provider(
+            "correction::EleCorrProvider",
+            files["ele_id.json"],
+            files["ele_es.json"],
+            "id",
+            "es",
+        )
+        corrections.jet_ = provider(
+            "correction::JetCorrectionProvider",
+            files["jet.json"],
+            files["smear.json"],
+            "Summer22EE_22Sep2023_V3_MC",
+            False,
+            True,
+        )
+        corrections.muScaRe_ = provider(
+            "correction::MuonScaReCorrProvider", files["mu.json"]
+        )
+        return corrections
+
+    def sha(self, name):
+        return hashlib.sha256(name.encode()).hexdigest()
+
+    def test_content(self):
+        record = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
+        self.assertEqual(set(record), KINEMATIC)
+        self.assertEqual(record["JER"]["options"], {"apply_jet_horns_fix": True})
+        self.assertEqual(
+            record["muScaRe"]["options"],
+            {
+                "mu_pt_for_ScaReApplication": "nano",
+                "scare_enabled": True,
+                "fsr_enabled": False,
+                "id_selection": "Muon_looseId",
+            },
+        )
+        self.assertEqual(record["JEC"]["provider"], record["JER"]["provider"])
+        jet_args = record["JEC"]["provider"]["args"]
+        self.assertEqual(
+            jet_args[0],
+            {"file": self.files["jet.json"], "sha256": self.sha("jet.json")},
+        )
+        self.assertEqual(jet_args[2:], ["Summer22EE_22Sep2023_V3_MC", False, True])
+        tau_args = record["tauES"]["provider"]["cpp_args"]
+        self.assertEqual(
+            tau_args[0],
+            {"file": self.files["tau.json"], "sha256": self.sha("tau.json")},
+        )
+        self.assertEqual(
+            "".join(a for a in tau_args[1:]), ', "2018v2p5", { {1, 2} }, "2022_postEE"'
+        )
+
+    def test_data_has_no_tau_provider(self):
+        record = self.stub_providers(
+            make_corrections("AnaTuple", isData=True)
+        ).kinematicRecord()
+        self.assertEqual(record["tauES"], {"options": {}})
+        self.assertIn("provider", record["JEC"])
+
+    def test_same_configuration_downstream_agrees(self):
+        production = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
+        downstream = self.stub_providers(
+            make_corrections("HistTuple", apply_kinematic_corrections=True)
+        ).kinematicRecord()
+        self.assertEqual(
+            Corrections.kinematicRecordKey(production),
+            Corrections.kinematicRecordKey(downstream),
+        )
+
+    def test_payload_paths_do_not_matter(self):
+        moved = {}
+        for name, path in self.files.items():
+            moved[name] = path + ".copy"
+            with open(moved[name], "w") as f:
+                f.write(name)
+        a = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
+        b = self.stub_providers(make_corrections("AnaTuple"), moved).kinematicRecord()
+        self.assertNotEqual(a, b)
+        self.assertEqual(
+            Corrections.kinematicRecordKey(a), Corrections.kinematicRecordKey(b)
+        )
+
+    def test_changed_payload_differs(self):
+        a = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
+        other = dict(self.files)
+        other["jet.json"] = os.path.join(self.tmp.name, "jet_v2.json")
+        with open(other["jet.json"], "w") as f:
+            f.write("jet v2")
+        b = self.stub_providers(make_corrections("AnaTuple"), other).kinematicRecord()
+        self.assertNotEqual(
+            Corrections.kinematicRecordKey(a)["JEC"],
+            Corrections.kinematicRecordKey(b)["JEC"],
+        )
+        self.assertEqual(
+            Corrections.kinematicRecordKey(a)["eleES"],
+            Corrections.kinematicRecordKey(b)["eleES"],
+        )
+
+    def test_stage_keyed_option_differs(self):
+        # fsr_enabled is on for HistTuple only: the downstream muScaRe is not what production applied.
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["corrections"]["muScaRe"]["fsr_enabled"] = {"HistTuple": True}
+        production = self.stub_providers(
+            make_corrections("AnaTuple", global_params=params)
+        ).kinematicRecord()
+        downstream = self.stub_providers(
+            make_corrections(
+                "HistTuple", apply_kinematic_corrections=True, global_params=params
+            )
+        ).kinematicRecord()
+        self.assertNotEqual(
+            Corrections.kinematicRecordKey(production)["muScaRe"],
+            Corrections.kinematicRecordKey(downstream)["muScaRe"],
+        )
+        self.assertEqual(
+            Corrections.kinematicRecordKey(production)["JEC"],
+            Corrections.kinematicRecordKey(downstream)["JEC"],
+        )
+
+    def test_no_kinematic_corrections(self):
+        self.assertEqual(make_corrections("HistTuple").kinematicRecord(), {})
 
 
 class DataJecTags(unittest.TestCase):

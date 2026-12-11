@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import itertools
@@ -20,6 +21,48 @@ def _ana_caches_with_denom_key(ana_caches, key):
         remapped[ds_name] = dict(cache)
         remapped[ds_name]["denominator"] = cache[key]
     return remapped
+
+
+_sha256_of_file = {}
+
+
+def _fileSha256(path):
+    path = os.path.realpath(path)
+    if path not in _sha256_of_file:
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                digest.update(block)
+        _sha256_of_file[path] = digest.hexdigest()
+    return _sha256_of_file[path]
+
+
+def _providerRecord(provider):
+    """Class and constructor arguments of a CppProvider; a payload file (an argument, or a quoted
+    string in a C++ argument list, that names an existing file) as {"file", "sha256"}.
+    """
+
+    def value(argument):
+        if isinstance(argument, str) and os.path.isfile(argument):
+            return {"file": argument, "sha256": _fileSha256(argument)}
+        if isinstance(argument, (str, bool, int, float)) or argument is None:
+            return argument
+        return str(argument)
+
+    record = {"class": provider.cpp_class}
+    if provider.cpp_args is None:
+        record["args"] = [value(argument) for argument in provider.args]
+    else:
+        record["cpp_args"] = [
+            (
+                value(text[1:-1])
+                if text.startswith('"') and os.path.isfile(text[1:-1])
+                else text
+            )
+            for text in re.split(r'("[^"]*")', provider.cpp_args)
+            if text
+        ]
+    return record
 
 
 class Corrections:
@@ -637,6 +680,57 @@ class Corrections:
                                 f"{obj}_p4_{syst_name}", f"{obj}_p4_{suffix}"
                             )
         return df, syst_dict
+
+    def kinematicRecord(self):
+        """What the kinematic corrections in to_apply apply at this stage, for the record an
+        anaTuple keeps of them: per correction its options (without the stages; the stage-keyed
+        muScaRe options resolved for this stage) and the C++ provider it uses, with every payload
+        file given by path and SHA-256. kinematicRecordKey(record) is the part that has to agree
+        between two stages; the paths may differ between checkouts."""
+        providers = {
+            "tauES": "tau",
+            "eleES": "ele",
+            "JEC": "jet",
+            "JER": "jet",
+            "muScaRe": "muScaRe",
+        }
+        record = {}
+        for name in Corrections.kinematic_corrections:
+            if name not in self.to_apply:
+                continue
+            options = {
+                key: value
+                for key, value in self.to_apply[name].items()
+                if key not in ("stage", "stages")
+            }
+            if name == "muScaRe":
+                apply_scare, apply_FSR, id_selection = self._muScaReOptions()
+                options.update(
+                    scare_enabled=apply_scare,
+                    fsr_enabled=apply_FSR,
+                    id_selection=id_selection,
+                )
+            entry = {"options": options}
+            # applyScaleUncertainties does not apply the tau ES to data.
+            if not (name == "tauES" and self.isData):
+                entry["provider"] = _providerRecord(
+                    getattr(self, providers[name]).provider
+                )
+            record[name] = entry
+        return record
+
+    @staticmethod
+    def kinematicRecordKey(record):
+        """The record without the payload paths."""
+        if isinstance(record, dict):
+            return {
+                key: Corrections.kinematicRecordKey(value)
+                for key, value in record.items()
+                if key != "file"
+            }
+        if isinstance(record, list):
+            return [Corrections.kinematicRecordKey(value) for value in record]
+        return record
 
     def kinematicInputBranches(self):
         """Columns the kinematic corrections in to_apply read, besides the four-momenta of the
