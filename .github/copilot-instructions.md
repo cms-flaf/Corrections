@@ -90,6 +90,16 @@ A new p4 correction of a MET object therefore has to define its Central delta an
 object under `Central` in `source_dict`, or every other tree loses it from MET; a new object type
 that enters MET also has to be added to `MET_objs` in `met.py`.
 
+FLAF can apply the kinematic corrections downstream of the AnaTuple
+(`apply_kinematic_corrections=True`) to compute variations on an anaTuple that keeps their inputs.
+Two rules keep that possible:
+- A new correction that changes four-momenta goes into `Corrections.kinematic_corrections`, and
+  every column it reads goes into `kinematicInputBranches()`. No test can check the column list;
+  review it against the provider's expressions.
+- Every new correction name is classified as kinematic, `object_dependent_corrections` (it reads
+  reconstructed objects) or `event_level_corrections`. `test_kinematic_corrections.py` fails on an
+  unclassified name.
+
 ## Documentation must ship with the change
 
 A PR must update the documentation **in the same PR** whenever it changes anything a user of the

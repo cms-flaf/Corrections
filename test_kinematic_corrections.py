@@ -3,8 +3,8 @@
 - apply_kinematic_corrections adds the kinematic corrections of the configuration to to_apply at
   any stage, and nothing else; without it, to_apply is what the stages say (today's behaviour).
 - muScaRe can be applied at any stage.
-- Every correction name the code handles is classified as kinematic, object-dependent weight or
-  event-level weight.
+- Every correction name the code refers to is classified as kinematic, object-dependent or
+  event-level.
 - kinematicInputBranches lists the columns the kinematic corrections read.
 - The data JEC needs no run letter in the eras whose data tags carry none, so the merged "data"
   dataset of the analysis stages works there.
@@ -124,36 +124,62 @@ class MuScaReStage(unittest.TestCase):
         self.assertEqual(calls, ["muScaRe", "MET"])
 
 
+# Every form in which the code refers to a correction of to_apply.
+NAME_ACCESS = re.compile(
+    r'"(\w+)"\s+(?:not\s+)?in\s+(?:self\.)?to_apply\b'
+    r'|to_apply\[\s*"(\w+)"\s*\]'
+    r'|to_apply\.get\(\s*"(\w+)"'
+)
+
+
+def referenced_names(source):
+    return {
+        next(name for name in match.groups() if name)
+        for match in NAME_ACCESS.finditer(source)
+    }
+
+
+def classified_names():
+    return (
+        set(Corrections.kinematic_corrections)
+        | Corrections.object_dependent_corrections
+        | Corrections.event_level_corrections
+    )
+
+
 class Classification(unittest.TestCase):
-    def test_every_handled_correction_is_classified(self):
-        with open(os.path.join(repo, "Corrections.py")) as f:
-            source = f.read()
-        handled = set(re.findall(r'"(\w+)" in self\.to_apply', source))
-        self.assertTrue(handled)
-        classified = (
-            set(Corrections.kinematic_corrections)
-            | Corrections.object_dependent_weights
-            | Corrections.event_level_weights
-        )
-        self.assertEqual(handled - classified, set())
+    def test_every_referenced_correction_is_classified(self):
+        referenced = set()
+        for file_name in sorted(os.listdir(repo)):
+            if file_name.endswith(".py") and not file_name.startswith("test_"):
+                with open(os.path.join(repo, file_name)) as f:
+                    referenced |= referenced_names(f.read())
+        referenced |= set(Corrections._shapeWeightClasses())
+        self.assertIn("bosonicRecoil", referenced)
+        self.assertEqual(referenced - classified_names(), set())
 
     def test_classes_are_disjoint(self):
         kinematic = set(Corrections.kinematic_corrections)
-        objects = Corrections.object_dependent_weights
-        events = Corrections.event_level_weights
+        objects = Corrections.object_dependent_corrections
+        events = Corrections.event_level_corrections
         self.assertFalse(kinematic & objects)
         self.assertFalse(kinematic & events)
         self.assertFalse(objects & events)
 
     def test_check_detects_an_unclassified_name(self):
-        # Negative control of the first test: a name the sets do not know is reported.
-        handled = {"JEC", "lumi", "someNewWeight"}
-        classified = (
-            set(Corrections.kinematic_corrections)
-            | Corrections.object_dependent_weights
-            | Corrections.event_level_weights
+        # Negative control of the first test: names in every access form go through the same
+        # extraction, and the unclassified ones are reported.
+        snippet = """
+if "newA" in self.to_apply: pass
+if "newB" not in to_apply: pass
+x = self.to_apply["newC"]
+y = to_apply.get("newD", {})
+if "JEC" in self.to_apply: pass
+"""
+        self.assertEqual(
+            referenced_names(snippet) - classified_names(),
+            {"newA", "newB", "newC", "newD"},
         )
-        self.assertEqual(handled - classified, {"someNewWeight"})
 
 
 class InputBranches(unittest.TestCase):
@@ -184,6 +210,7 @@ class InputBranches(unittest.TestCase):
             "Muon_nTrackerLayers",
             "Muon_bsConstrainedPt",
             "Muon_looseId",
+            "isData",
         }
         self.assertEqual(set(columns), expected)
         self.assertEqual(columns, sorted(columns))
@@ -242,12 +269,21 @@ class DataJecTags(unittest.TestCase):
         return args[4], args[9]
 
     def test_merged_data_dataset(self):
-        for campaign, lettered in [
-            ("2022_Summer22EE", "Muon_Run2022F"),
-            ("2023_Summer23BPix", "Muon0_Run2023D_v1"),
-            ("2022_Summer22", "Muon_Run2022C"),
-            ("2024_Summer24", "Muon0_Run2024C"),
-        ]:
+        from Corrections.CorrectionsCore import campaign_names
+
+        lettered_names = {
+            "2022_Summer22": "Muon_Run2022C",
+            "2022_Summer22EE": "Muon_Run2022F",
+            "2023_Summer23": "Muon0_Run2023C_v1",
+            "2023_Summer23BPix": "Muon0_Run2023D_v1",
+            "2024_Summer24": "Muon0_Run2024C",
+            "2025_Summer24": "Muon0_Run2025C",
+            "2026_Summer24": "Muon0_Run2026B",
+        }
+        run3 = [c for e, c in campaign_names.items() if e.startswith("Run3_")]
+        # A new Run 3 era has to be added here.
+        self.assertEqual(sorted(run3), sorted(lettered_names))
+        for campaign, lettered in lettered_names.items():
             with self.subTest(campaign=campaign):
                 self.assertEqual(
                     self.jec_tags(campaign, "data"), self.jec_tags(campaign, lettered)

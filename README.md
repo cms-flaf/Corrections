@@ -30,13 +30,17 @@ change object four-momenta and, through them, MET; `applyScaleUncertainties` def
 values and variations. They are usually configured at stage `AnaTuple`.
 - An instance created with `apply_kinematic_corrections=True` applies them at its own stage as well,
   whatever their configured stages say. FLAF uses this to compute kinematic variations at
-  AnalysisCache and HistTuple.
+  AnalysisCache and HistTuple. The stage-keyed muScaRe options (`scare_enabled`, `fsr_enabled`)
+  are read for that stage: a downstream stage reproduces the AnaTuple values only if they are set
+  for it too.
 - `kinematicInputBranches()` lists the columns they read, beyond the four-momenta built by FLAF's
   `CreateRecoP4`. An anaTuple has to keep these columns for the variations to be computed on it.
-- Weight corrections are classified as `object_dependent_weights` or `event_level_weights`.
-  - Object-dependent weights read reconstructed objects, so they have to be evaluated on the
-    objects of the variation they weight.
-  - `test_kinematic_corrections.py` checks that every correction the code handles is classified.
+- The other corrections are classified as `object_dependent_corrections` or
+  `event_level_corrections`.
+  - Object-dependent corrections (weights, and the bosonic recoil of MET) read reconstructed
+    objects, so they have to be evaluated on the objects of the variation they act on.
+  - `test_kinematic_corrections.py` checks that every correction name the code refers to is
+    classified.
 
 Tests: `test_no_global_state.py` and `test_electron_id_sf_year.py` read the sources only; the
 other `test_*.py` need ROOT, correctionlib, `FLAF_PATH` and /cvmfs (an analysis environment).

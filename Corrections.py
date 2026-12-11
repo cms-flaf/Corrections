@@ -26,9 +26,10 @@ class Corrections:
     # Corrections that change reconstructed four-momenta, and through them MET: the Central
     # kinematics and the shape variations defined by applyScaleUncertainties.
     kinematic_corrections = ("tauES", "eleES", "JEC", "JER", "muScaRe")
-    # Weight corrections that read reconstructed objects. A kinematic variation changes their value,
-    # so they have to be evaluated on the objects of the variation they weight.
-    object_dependent_weights = frozenset(
+    # Other corrections that read reconstructed objects (weights, and the bosonic recoil of MET):
+    # a kinematic variation changes their result, so they have to be evaluated on the objects
+    # of the variation they act on.
+    object_dependent_corrections = frozenset(
         {
             "tauID",
             "mu",
@@ -39,10 +40,11 @@ class Corrections:
             "fatjet",
             "dy_hhbbtautau",
             "dy_hhbbww",
+            "bosonicRecoil",
         }
     )
-    # Weight corrections that read only generator- or event-level quantities.
-    event_level_weights = frozenset(
+    # Corrections that read only generator- or event-level quantities.
+    event_level_corrections = frozenset(
         {
             "lumi",
             "xs",
@@ -638,20 +640,20 @@ class Corrections:
 
     def kinematicInputBranches(self):
         """Columns the kinematic corrections in to_apply read, besides the four-momenta of the
-        reconstructed collections and of MET that FLAF's CreateRecoP4 builds. An input file that
-        lacks one of them cannot give the kinematic variations."""
+        reconstructed collections and of MET that FLAF's CreateRecoP4 builds (with
+        Electron_superclusterEta, which CreateRecoP4 derives from Electron_deltaEtaSC where the
+        input has no such branch). Tau_genMatch and isData are FLAF columns of the AnaTuple
+        production. An input that lacks one of them cannot give the kinematic variations.
+        """
         columns = set()
-        kinematic = [c for c in Corrections.kinematic_corrections if c in self.to_apply]
-        if not kinematic:
-            return []
-        columns.update(["run", "luminosityBlock", "event"])
         if "tauES" in self.to_apply and not self.isData:
-            # Tau_genMatch is FLAF's generator match, computed on the NanoAOD four-momenta.
             columns.update(["Tau_decayMode", "Tau_genMatch"])
         if "eleES" in self.to_apply:
-            columns.update(["Electron_r9", "Electron_superclusterEta"])
+            columns.update(["Electron_r9", "Electron_superclusterEta", "run"])
             if self.isData:
                 columns.add("Electron_seedGain")
+            else:
+                columns.update(["luminosityBlock", "event"])
         if "JEC" in self.to_apply or "JER" in self.to_apply:
             columns.update(
                 [
@@ -660,6 +662,8 @@ class Corrections:
                     "FatJet_rawFactor",
                     "FatJet_area",
                     "Rho_fixedGridRhoFastjetAll",
+                    "run",
+                    "event",
                 ]
             )
             if not self.isData:
@@ -678,9 +682,16 @@ class Corrections:
         if "muScaRe" in self.to_apply:
             _, apply_FSR, id_selection = self._muScaReOptions()
             columns.update(
-                ["Muon_charge", "Muon_nTrackerLayers", "Muon_bsConstrainedPt"]
+                [
+                    "Muon_charge",
+                    "Muon_nTrackerLayers",
+                    "Muon_bsConstrainedPt",
+                    "isData",
+                    "event",
+                    "luminosityBlock",
+                ]
             )
-            columns.update(re.findall(r"\b[A-Za-z]\w*_\w+\b", id_selection))
+            columns.update(re.findall(r"\bMuon_\w+", id_selection))
             if apply_FSR:
                 columns.update(
                     [
