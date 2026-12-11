@@ -29,8 +29,8 @@ The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JE
 change object four-momenta and, through them, MET; `applyScaleUncertainties` defines their Central
 values and variations. They are usually configured at stage `AnaTuple`.
 - An instance created with `apply_kinematic_corrections=True` applies them at its own stage as well,
-  whatever their configured stages say. FLAF uses this to compute kinematic variations at
-  AnalysisCache and HistTuple. The stage-keyed muScaRe options (`scare_enabled`, `fsr_enabled`)
+  whatever their configured stages say. It is meant for computing the kinematic variations at
+  AnalysisCache and HistTuple, on an anaTuple that keeps their inputs. The stage-keyed muScaRe options (`scare_enabled`, `fsr_enabled`)
   are read for that stage: a downstream stage reproduces the AnaTuple values only if they are set
   for it too.
 - `kinematicInputBranches()` lists the columns they read, beyond the four-momenta built by FLAF's
