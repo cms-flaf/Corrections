@@ -309,7 +309,8 @@ class Record(unittest.TestCase):
 
     def test_content(self):
         record = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
-        self.assertEqual(set(record), KINEMATIC)
+        self.assertEqual(set(record), KINEMATIC | {"MET"})
+        self.assertEqual(record["MET"], {"options": {"met_type": "PuppiMET"}})
         self.assertEqual(record["JER"]["options"], {"apply_jet_horns_fix": True})
         self.assertEqual(
             record["muScaRe"]["options"],
@@ -401,6 +402,50 @@ class Record(unittest.TestCase):
         self.assertEqual(
             Corrections.kinematicRecordKey(production)["JEC"],
             Corrections.kinematicRecordKey(downstream)["JEC"],
+        )
+
+    def test_met_type_differs(self):
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["met_type"] = "PFMET"
+        a = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
+        b = self.stub_providers(
+            make_corrections("AnaTuple", global_params=params)
+        ).kinematicRecord()
+        key_a = Corrections.kinematicRecordKey(a)
+        key_b = Corrections.kinematicRecordKey(b)
+        self.assertNotEqual(key_a["MET"], key_b["MET"])
+        self.assertEqual(
+            {k: v for k, v in key_a.items() if k != "MET"},
+            {k: v for k, v in key_b.items() if k != "MET"},
+        )
+
+    def test_relative_name_is_not_a_payload(self):
+        # A string that names a file only relative to the working directory is an argument.
+        cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        try:
+            corrections = self.stub_providers(make_corrections("AnaTuple"))
+            corrections.jet_.provider.args = ("jet.json", "tag")
+            record = corrections.kinematicRecord()
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(record["JEC"]["provider"]["args"], ["jet.json", "tag"])
+
+    def test_key_keeps_options_named_file(self):
+        record = {
+            "JEC": {
+                "options": {"file": "a"},
+                "provider": {"args": [{"file": "/x", "sha256": "s"}]},
+            }
+        }
+        self.assertEqual(
+            Corrections.kinematicRecordKey(record),
+            {
+                "JEC": {
+                    "options": {"file": "a"},
+                    "provider": {"args": [{"sha256": "s"}]},
+                }
+            },
         )
 
     def test_no_kinematic_corrections(self):

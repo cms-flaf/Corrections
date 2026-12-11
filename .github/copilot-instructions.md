@@ -96,6 +96,11 @@ Two rules keep that possible:
 - A new correction that changes four-momenta goes into `Corrections.kinematic_corrections`, and
   every column it reads goes into `kinematicInputBranches()`. No test can check the column list;
   review it against the provider's expressions.
+- `kinematicRecord()` must change whenever the result of a kinematic correction can change: a new
+  kinematic correction gets its producer in the `providers` map of `kinematicRecord`, everything
+  that changes its result reaches `to_apply[<name>]` or the C++ provider's constructor, and payloads
+  are passed as absolute paths (recorded by SHA-256). Otherwise FLAF's check of stored against
+  computed variations passes when it should fail.
 - Every new correction name is classified as kinematic, `object_dependent_corrections` (it reads
   reconstructed objects) or `event_level_corrections`. `test_kinematic_corrections.py` fails on an
   unclassified name.

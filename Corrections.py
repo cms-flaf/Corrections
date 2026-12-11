@@ -23,27 +23,26 @@ def _ana_caches_with_denom_key(ana_caches, key):
     return remapped
 
 
-_sha256_of_file = {}
-
-
 def _fileSha256(path):
-    path = os.path.realpath(path)
-    if path not in _sha256_of_file:
-        digest = hashlib.sha256()
-        with open(path, "rb") as f:
-            for block in iter(lambda: f.read(1 << 20), b""):
-                digest.update(block)
-        _sha256_of_file[path] = digest.hexdigest()
-    return _sha256_of_file[path]
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _isPayload(text):
+    return os.path.isabs(text) and os.path.isfile(text)
 
 
 def _providerRecord(provider):
     """Class and constructor arguments of a CppProvider; a payload file (an argument, or a quoted
-    string in a C++ argument list, that names an existing file) as {"file", "sha256"}.
+    string in a C++ argument list, that is the absolute path of an existing file) as
+    {"file", "sha256"}.
     """
 
     def value(argument):
-        if isinstance(argument, str) and os.path.isfile(argument):
+        if isinstance(argument, str) and _isPayload(argument):
             return {"file": argument, "sha256": _fileSha256(argument)}
         if isinstance(argument, (str, bool, int, float)) or argument is None:
             return argument
@@ -56,7 +55,7 @@ def _providerRecord(provider):
         record["cpp_args"] = [
             (
                 value(text[1:-1])
-                if text.startswith('"') and os.path.isfile(text[1:-1])
+                if text.startswith('"') and _isPayload(text[1:-1])
                 else text
             )
             for text in re.split(r'("[^"]*")', provider.cpp_args)
@@ -717,16 +716,21 @@ class Corrections:
                     getattr(self, providers[name]).provider
                 )
             record[name] = entry
+        if record:
+            # applyScaleUncertainties carries every kinematic correction into this MET.
+            record["MET"] = {"options": {"met_type": self.global_params["met_type"]}}
         return record
 
     @staticmethod
     def kinematicRecordKey(record):
-        """The record without the payload paths."""
+        """The record without the payload paths: a payload {"file", "sha256"} becomes its
+        checksum."""
         if isinstance(record, dict):
+            if set(record) == {"file", "sha256"}:
+                return {"sha256": record["sha256"]}
             return {
                 key: Corrections.kinematicRecordKey(value)
                 for key, value in record.items()
-                if key != "file"
             }
         if isinstance(record, list):
             return [Corrections.kinematicRecordKey(value) for value in record]

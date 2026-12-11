@@ -33,6 +33,11 @@ values and variations. They are usually configured at stage `AnaTuple`.
   AnalysisCache and HistTuple, on an anaTuple that keeps their inputs. The stage-keyed muScaRe options (`scare_enabled`, `fsr_enabled`)
   are read for that stage: a downstream stage reproduces the AnaTuple values only if they are set
   for it too.
+- `kinematicRecord()` describes what they apply at the instance's stage: per correction its options
+  (stage-keyed muScaRe options resolved for the stage) and the constructor arguments of its C++
+  provider, payload files with their SHA-256, plus the `met_type` that carries them into MET.
+  `kinematicRecordKey()` drops the payload paths, which differ between job directories. FLAF
+  stores the record in the anaTuple and compares it downstream.
 - `kinematicInputBranches()` lists the columns they read, beyond the four-momenta built by FLAF's
   `CreateRecoP4`. An anaTuple has to keep these columns for the variations to be computed on it.
 - The other corrections are classified as `object_dependent_corrections` or
