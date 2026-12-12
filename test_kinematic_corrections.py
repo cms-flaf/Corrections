@@ -49,6 +49,7 @@ GLOBAL_PARAMS = {
     },
 }
 
+# The kinematic corrections GLOBAL_PARAMS configures (metUnclustered is not configured).
 KINEMATIC = {"tauES", "eleES", "JEC", "JER", "muScaRe"}
 
 
@@ -247,6 +248,32 @@ class InputBranches(unittest.TestCase):
             make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
         )
         self.assertNotIn("FsrPhoton_pt", at_anatuple)
+
+    def test_met_unclustered(self):
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["corrections"]["metUnclustered"] = {"stage": "AnaTuple"}
+        columns = set(
+            make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
+        )
+        self.assertTrue(
+            {
+                "PuppiMET_ptUnclusteredUp",
+                "PuppiMET_ptUnclusteredDown",
+                "PuppiMET_phiUnclusteredUp",
+                "PuppiMET_phiUnclusteredDown",
+            }
+            <= columns
+        )
+        data = make_corrections("AnaTuple", isData=True, global_params=params)
+        self.assertNotIn("PuppiMET_ptUnclusteredUp", data.kinematicInputBranches())
+        # Downstream only with the flag: there the stage computes the kinematic variations.
+        downstream = make_corrections(
+            "HistTuple", apply_kinematic_corrections=True, global_params=params
+        )
+        self.assertIn("metUnclustered", downstream.to_apply)
+        params["corrections"]["metUnclustered"] = {"stages": ["AnaTuple", "HistTuple"]}
+        with self.assertRaisesRegex(RuntimeError, "metUnclustered"):
+            make_corrections("HistTuple", global_params=params)
 
     def test_no_kinematic_corrections(self):
         self.assertEqual(make_corrections("HistTuple").kinematicInputBranches(), [])

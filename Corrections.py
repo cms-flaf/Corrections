@@ -67,7 +67,14 @@ def _providerRecord(provider):
 class Corrections:
     # Corrections that change reconstructed four-momenta, and through them MET: the Central
     # kinematics and the shape variations defined by applyScaleUncertainties.
-    kinematic_corrections = ("tauES", "eleES", "JEC", "JER", "muScaRe")
+    kinematic_corrections = (
+        "tauES",
+        "eleES",
+        "JEC",
+        "JER",
+        "muScaRe",
+        "metUnclustered",
+    )
     # Other corrections that read reconstructed objects (weights, and the bosonic recoil of MET):
     # a kinematic variation changes their result, so they have to be evaluated on the objects
     # of the variation they act on.
@@ -214,8 +221,13 @@ class Corrections:
                 self.to_apply[corr_name] = corr_params
 
         # The MET unclustered-energy variations are built from NanoAOD branches, as new shifted
-        # trees: AnaTuple only. Checked here, as applyScaleUncertainties is called only there.
-        if "metUnclustered" in self.to_apply and stage != "AnaTuple":
+        # trees: at AnaTuple, or where the kinematic corrections are applied downstream (the stages
+        # that call applyScaleUncertainties).
+        if (
+            "metUnclustered" in self.to_apply
+            and stage != "AnaTuple"
+            and not apply_kinematic_corrections
+        ):
             raise RuntimeError(
                 f"correction metUnclustered: stage {stage} is not allowed, it applies at the"
                 " AnaTuple stage only."
@@ -686,6 +698,7 @@ class Corrections:
         muScaRe options resolved for this stage) and the C++ provider it uses, with every payload
         file given by path and SHA-256. kinematicRecordKey(record) is the part that has to agree
         between two stages; the paths may differ between checkouts."""
+        # The correction's C++ provider; metUnclustered has none (NanoAOD branches only).
         providers = {
             "tauES": "tau",
             "eleES": "ele",
@@ -711,7 +724,7 @@ class Corrections:
                 )
             entry = {"options": options}
             # applyScaleUncertainties does not apply the tau ES to data.
-            if not (name == "tauES" and self.isData):
+            if name in providers and not (name == "tauES" and self.isData):
                 entry["provider"] = _providerRecord(
                     getattr(self, providers[name]).provider
                 )
@@ -802,6 +815,13 @@ class Corrections:
                         "FsrPhoton_electronIdx",
                     ]
                 )
+        if "metUnclustered" in self.to_apply and not self.isData:
+            met = self.global_params["met_type"]
+            columns.update(
+                f"{met}_{var}Unclustered{scale}"
+                for var in ["pt", "phi"]
+                for scale in ["Up", "Down"]
+            )
         return sorted(columns)
 
     def prepareStitchingVariables(self, df):

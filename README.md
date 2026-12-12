@@ -25,7 +25,8 @@ one process each get their own objects. Trigger corrections exist for the Run 3 
 
 ## Kinematic corrections downstream of the AnaTuple
 
-The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JEC, JER, muScaRe)
+The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JEC, JER, muScaRe,
+metUnclustered)
 change object four-momenta and, through them, MET; `applyScaleUncertainties` defines their Central
 values and variations. They are usually configured at stage `AnaTuple`.
 - An instance created with `apply_kinematic_corrections=True` applies them at its own stage as well,
