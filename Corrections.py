@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import itertools
@@ -22,7 +23,92 @@ def _ana_caches_with_denom_key(ana_caches, key):
     return remapped
 
 
+def _fileSha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _isPayload(text):
+    return os.path.isabs(text) and os.path.isfile(text)
+
+
+def _providerRecord(provider):
+    """Class and constructor arguments of a CppProvider; a payload file (an argument, or a quoted
+    string in a C++ argument list, that is the absolute path of an existing file) as
+    {"file", "sha256"}.
+    """
+
+    def value(argument):
+        if isinstance(argument, str) and _isPayload(argument):
+            return {"file": argument, "sha256": _fileSha256(argument)}
+        if isinstance(argument, (str, bool, int, float)) or argument is None:
+            return argument
+        return str(argument)
+
+    record = {"class": provider.cpp_class}
+    if provider.cpp_args is None:
+        record["args"] = [value(argument) for argument in provider.args]
+    else:
+        record["cpp_args"] = [
+            (
+                value(text[1:-1])
+                if text.startswith('"') and _isPayload(text[1:-1])
+                else text
+            )
+            for text in re.split(r'("[^"]*")', provider.cpp_args)
+            if text
+        ]
+    return record
+
+
 class Corrections:
+    # Corrections that change reconstructed four-momenta and, through them, MET, or MET alone
+    # (metUnclustered, variations only): the Central kinematics and the shape variations defined
+    # by applyScaleUncertainties.
+    kinematic_corrections = (
+        "tauES",
+        "eleES",
+        "JEC",
+        "JER",
+        "muScaRe",
+        "metUnclustered",
+    )
+    # Other corrections that read reconstructed objects (weights, and the bosonic recoil of MET):
+    # a kinematic variation changes their result, so they have to be evaluated on the objects
+    # of the variation they act on.
+    object_dependent_corrections = frozenset(
+        {
+            "tauID",
+            "mu",
+            "ele",
+            "trigger",
+            "btag",
+            "puJetID",
+            "fatjet",
+            "dy_hhbbtautau",
+            "dy_hhbbww",
+            "bosonicRecoil",
+        }
+    )
+    # Corrections that read only generator- or event-level quantities.
+    event_level_corrections = frozenset(
+        {
+            "lumi",
+            "xs",
+            "gen",
+            "base",
+            "Vpt",
+            "pu",
+            "parton_shower",
+            "pdf",
+            "qcd_scale",
+            "top_pt",
+        }
+    )
+
     def __init__(
         self,
         *,
@@ -128,11 +214,16 @@ class Corrections:
                 self.to_apply[corr_name] = corr_params
 
         # The MET unclustered-energy variations are built from NanoAOD branches, as new shifted
-        # trees: AnaTuple only. Checked here, as applyScaleUncertainties is called only there.
-        if "metUnclustered" in self.to_apply and stage != "AnaTuple":
+        # trees: at the stages that call applyScaleUncertainties (AnaTuple, and AnalysisCache and
+        # HistTuple when they compute kinematic variations).
+        if "metUnclustered" in self.to_apply and stage not in (
+            "AnaTuple",
+            "AnalysisCache",
+            "HistTuple",
+        ):
             raise RuntimeError(
-                f"correction metUnclustered: stage {stage} is not allowed, it applies at the"
-                " AnaTuple stage only."
+                f"correction metUnclustered: stage {stage} is not allowed, it applies at"
+                " AnaTuple, or at AnalysisCache and HistTuple to compute kinematic variations."
             )
 
         if len(self.to_apply) > 0:
@@ -422,18 +513,19 @@ class Corrections:
             )
         return self.mu_
 
+    def _muScaReOptions(self):
+        params = self.to_apply["muScaRe"]
+        apply_scare = params.get("scare_enabled", {}).get(self.stage, True)
+        apply_FSR = params.get("fsr_enabled", {}).get(self.stage, False)
+        id_selection = params.get("id_selection", "Muon_looseId")
+        return apply_scare, apply_FSR, id_selection
+
     @property
     def muScaRe(self):
         if self.muScaRe_ is None:
             from .MuonEnergyScale_corr import MuonEnergyScaleProducer
 
-            apply_scare = (
-                self.to_apply["muScaRe"].get("scare_enabled", {}).get(self.stage, True)
-            )
-            apply_FSR = (
-                self.to_apply["muScaRe"].get("fsr_enabled", {}).get(self.stage, False)
-            )
-            id_selection = self.to_apply["muScaRe"].get("id_selection", "Muon_looseId")
+            apply_scare, apply_FSR, id_selection = self._muScaReOptions()
             # false (default): one combined ScaRe source; true: MuScale and MuRes
             split_scale_resolution = self.to_apply["muScaRe"].get(
                 "split_scale_resolution", False
@@ -550,10 +642,7 @@ class Corrections:
                 df, source_dict, apply_jer, apply_jes, apply_jet_horns_fix_
             )
         if "muScaRe" in self.to_apply:
-            if self.stage == "AnaTuple":
-                df, source_dict = self.muScaRe.getP4Variations(df, source_dict)
-            else:
-                raise RuntimeError("No known stages for muon ScaRe application")
+            df, source_dict = self.muScaRe.getP4Variations(df, source_dict)
         if (
             "tauES" in self.to_apply
             or "JEC" in self.to_apply
@@ -595,6 +684,138 @@ class Corrections:
                                 f"{obj}_p4_{syst_name}", f"{obj}_p4_{suffix}"
                             )
         return df, syst_dict
+
+    def kinematicRecord(self):
+        """What the kinematic corrections in to_apply apply at this stage, for the record an
+        anaTuple keeps of them: per correction its options (without the stages; the stage-keyed
+        muScaRe options resolved for this stage) and the C++ provider it uses, with every payload
+        file given by path and SHA-256. kinematicRecordKey(record) is the part that has to agree
+        between two stages; the paths may differ between checkouts."""
+        # The correction's C++ provider; metUnclustered has none (NanoAOD branches only).
+        providers = {
+            "tauES": "tau",
+            "eleES": "ele",
+            "JEC": "jet",
+            "JER": "jet",
+            "muScaRe": "muScaRe",
+        }
+        record = {}
+        for name in Corrections.kinematic_corrections:
+            if name not in self.to_apply:
+                continue
+            options = {
+                key: value
+                for key, value in self.to_apply[name].items()
+                if key not in ("stage", "stages")
+            }
+            if name == "muScaRe":
+                apply_scare, apply_FSR, id_selection = self._muScaReOptions()
+                options.update(
+                    scare_enabled=apply_scare,
+                    fsr_enabled=apply_FSR,
+                    id_selection=id_selection,
+                )
+            entry = {"options": options}
+            # applyScaleUncertainties does not apply the tau ES to data.
+            if name in providers and not (name == "tauES" and self.isData):
+                entry["provider"] = _providerRecord(
+                    getattr(self, providers[name]).provider
+                )
+            record[name] = entry
+        if record:
+            # applyScaleUncertainties carries every kinematic correction into this MET.
+            record["MET"] = {"options": {"met_type": self.global_params["met_type"]}}
+        return record
+
+    @staticmethod
+    def kinematicRecordKey(record):
+        """The record without the payload paths: a payload {"file", "sha256"} becomes its
+        checksum."""
+        if isinstance(record, dict):
+            if set(record) == {"file", "sha256"}:
+                return {"sha256": record["sha256"]}
+            return {
+                key: Corrections.kinematicRecordKey(value)
+                for key, value in record.items()
+            }
+        if isinstance(record, list):
+            return [Corrections.kinematicRecordKey(value) for value in record]
+        return record
+
+    def kinematicInputBranches(self):
+        """Columns the kinematic corrections in to_apply read, besides the four-momenta of the
+        reconstructed collections and of MET that FLAF's CreateRecoP4 builds (with
+        Electron_superclusterEta, which CreateRecoP4 derives from Electron_deltaEtaSC where the
+        input has no such branch). Tau_genMatch and isData are FLAF columns of the AnaTuple
+        production. An input that lacks one of them cannot give the kinematic variations.
+        """
+        columns = set()
+        if "tauES" in self.to_apply and not self.isData:
+            columns.update(["Tau_decayMode", "Tau_genMatch"])
+        if "eleES" in self.to_apply:
+            columns.update(["Electron_r9", "Electron_superclusterEta", "run"])
+            if self.isData:
+                columns.add("Electron_seedGain")
+            else:
+                columns.update(["luminosityBlock", "event"])
+        if "JEC" in self.to_apply or "JER" in self.to_apply:
+            columns.update(
+                [
+                    "Jet_rawFactor",
+                    "Jet_area",
+                    "FatJet_rawFactor",
+                    "FatJet_area",
+                    "Rho_fixedGridRhoFastjetAll",
+                    "run",
+                    "event",
+                ]
+            )
+            if not self.isData:
+                columns.update(
+                    [
+                        "GenJet_pt",
+                        "GenJet_eta",
+                        "GenJet_phi",
+                        "Jet_genJetIdx",
+                        "GenJetAK8_pt",
+                        "GenJetAK8_eta",
+                        "GenJetAK8_phi",
+                        "FatJet_genJetAK8Idx",
+                    ]
+                )
+        if "muScaRe" in self.to_apply:
+            _, apply_FSR, id_selection = self._muScaReOptions()
+            columns.update(
+                [
+                    "Muon_charge",
+                    "Muon_nTrackerLayers",
+                    "Muon_bsConstrainedPt",
+                    "isData",
+                    "event",
+                    "luminosityBlock",
+                ]
+            )
+            columns.update(re.findall(r"\bMuon_\w+", id_selection))
+            if apply_FSR:
+                columns.update(
+                    [
+                        "Muon_fsrPhotonIdx",
+                        "FsrPhoton_pt",
+                        "FsrPhoton_eta",
+                        "FsrPhoton_phi",
+                        "FsrPhoton_dROverEt2",
+                        "FsrPhoton_relIso03",
+                        "FsrPhoton_electronIdx",
+                    ]
+                )
+        if "metUnclustered" in self.to_apply and not self.isData:
+            met = self.global_params["met_type"]
+            columns.update(
+                f"{met}_{var}Unclustered{scale}"
+                for var in ["pt", "phi"]
+                for scale in ["Up", "Down"]
+            )
+        return sorted(columns)
 
     def prepareStitchingVariables(self, df):
         # Define any columns the stitching processors select on (e.g. a gen-level

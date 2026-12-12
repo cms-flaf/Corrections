@@ -23,6 +23,31 @@ one process each get their own objects. Trigger corrections exist for the Run 3 
 `era` is the FLAF era (`Run3_2022`, …) and `campaign` the POG campaign of the correction files
 (`2022_Summer22`, …); `CorrectionsCore.campaign_names` maps one onto the other.
 
+## Kinematic corrections downstream of the AnaTuple
+
+The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JEC, JER, muScaRe,
+metUnclustered)
+change object four-momenta and, through them, MET (metUnclustered: MET alone, variations only);
+`applyScaleUncertainties` defines their Central values and variations. They are usually configured at stage `AnaTuple`.
+- To compute the kinematic variations at AnalysisCache and HistTuple, on an anaTuple that keeps
+  their inputs, the analysis adds those stages to their `stages` (FLAF stops a job that computes
+  variations at a stage they do not list). The stage-keyed muScaRe options (`scare_enabled`,
+  `fsr_enabled`) are read for each stage: a downstream stage reproduces the AnaTuple values only if
+  they are set for it too.
+- `kinematicRecord()` describes what they apply at the instance's stage: per correction its options
+  (stage-keyed muScaRe options resolved for the stage) and the constructor arguments of its C++
+  provider, payload files with their SHA-256, plus the `met_type` that carries them into MET.
+  `kinematicRecordKey()` drops the payload paths, which differ between job directories. FLAF
+  stores the record in the anaTuple and compares it downstream.
+- `kinematicInputBranches()` lists the columns they read, beyond the four-momenta built by FLAF's
+  `CreateRecoP4`. An anaTuple has to keep these columns for the variations to be computed on it.
+- The other corrections are classified as `object_dependent_corrections` or
+  `event_level_corrections`.
+  - Object-dependent corrections (weights, and the bosonic recoil of MET) read reconstructed
+    objects, so they have to be evaluated on the objects of the variation they act on.
+  - `test_kinematic_corrections.py` checks that every correction name the code refers to is
+    classified.
+
 Tests: `test_no_global_state.py` and `test_electron_id_sf_year.py` read the sources only; the
 other `test_*.py` need ROOT, correctionlib, `FLAF_PATH` and /cvmfs (an analysis environment).
 The `repo-sanity-checks` workflow runs `test_no_global_state.py` on every pull request, and FLAF's

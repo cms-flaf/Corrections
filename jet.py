@@ -263,7 +263,10 @@ class JetCorrProducer:
             fatjec_tag_array[1] if len(fatjec_tag_array) > 1 else fatjec_tag_array[0]
         )
 
-        if self.isData:
+        # For data the C++ provider evaluates only other_jec_tag and other_fatjec_tag (jet.h); the
+        # run letter of the sample is needed only if one of them carries it. The merged data
+        # dataset of the analysis stages ("data") has no letter, and it needs none in such an era.
+        if self.isData and ("{}" in other_jec_tag or "{}" in other_fatjec_tag):
             letter_list = JetCorrProducer.run_letters[campaign]
             version_list = JetCorrProducer.run_versions[campaign]
             sample_letter = ""

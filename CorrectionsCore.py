@@ -203,6 +203,8 @@ class CppProvider:
 
     def __init__(self, cpp_class, *args, cpp_args=None):
         self.cpp_class = cpp_class
+        self.args = args
+        self.cpp_args = cpp_args
         cls = functools.reduce(getattr, cpp_class.split("::"), ROOT)
         try:
             if cpp_args is None:
