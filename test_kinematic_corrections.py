@@ -1,8 +1,8 @@
 """Kinematic corrections applied downstream of the AnaTuple production.
 
-- apply_kinematic_corrections adds the kinematic corrections of the configuration to to_apply at
-  any stage, and nothing else; without it, to_apply is what the stages say (today's behaviour).
-- muScaRe can be applied at any stage.
+- to_apply is what the stages say: a kinematic correction applies downstream only when its stages
+  list that stage.
+- muScaRe can be applied at any stage; metUnclustered at AnaTuple, AnalysisCache and HistTuple.
 - Every correction name the code refers to is classified as kinematic, object-dependent or
   event-level.
 - kinematicInputBranches lists the columns the kinematic corrections read.
@@ -53,18 +53,24 @@ GLOBAL_PARAMS = {
 KINEMATIC = {"tauES", "eleES", "JEC", "JER", "muScaRe"}
 
 
+def downstream(global_params=GLOBAL_PARAMS, stage="HistTuple"):
+    """A copy of global_params whose kinematic corrections also apply at `stage`, as an analysis
+    that computes kinematic variations there configures them."""
+    params = copy.deepcopy(global_params)
+    for name, corr in params["corrections"].items():
+        if name in Corrections.kinematic_corrections:
+            corr["stages"] = [corr.pop("stage")] + [stage]
+    return params
+
+
 def make_corrections(
     stage,
-    apply_kinematic_corrections=None,
     global_params=GLOBAL_PARAMS,
     dataset_cfg=None,
     process_name="TT",
     isData=False,
 ):
     setup = types.SimpleNamespace(global_params=global_params, law_run_version="test")
-    kwargs = {}
-    if apply_kinematic_corrections is not None:
-        kwargs["apply_kinematic_corrections"] = apply_kinematic_corrections
     return Corrections(
         setup=setup,
         stage=stage,
@@ -75,43 +81,25 @@ def make_corrections(
         processors={},
         isData=isData,
         trigger_class=None,
-        **kwargs,
     )
 
 
 class StageGating(unittest.TestCase):
-    def test_default_is_unchanged(self):
-        # Must not break: without the flag, a HistTuple instance applies only what its stages say.
+    def test_stages_decide(self):
+        # Must not break: a HistTuple instance applies only what the stages say.
         self.assertEqual(set(make_corrections("HistTuple").to_apply), {"btag"})
         self.assertEqual(
             set(make_corrections("AnaTuple").to_apply),
             set(GLOBAL_PARAMS["corrections"]),
         )
-
-    def test_flag_adds_kinematic_corrections_only(self):
-        corrections = make_corrections("HistTuple", apply_kinematic_corrections=True)
+        corrections = make_corrections("HistTuple", global_params=downstream())
         self.assertEqual(set(corrections.to_apply), KINEMATIC | {"btag"})
-        # The configured parameters come with them.
         self.assertTrue(corrections.to_apply["JER"]["apply_jet_horns_fix"])
-
-    def test_flag_keeps_disabled_and_process_filters(self):
-        params = copy.deepcopy(GLOBAL_PARAMS)
-        params["corrections"]["tauES"]["processes"] = ["DY"]
-        dataset_cfg = {"disabled_corrections": {"v12": ["eleES"]}}
-        corrections = make_corrections(
-            "HistTuple",
-            apply_kinematic_corrections=True,
-            global_params=params,
-            dataset_cfg=dataset_cfg,
-        )
-        self.assertNotIn("tauES", corrections.to_apply)
-        self.assertNotIn("eleES", corrections.to_apply)
-        self.assertIn("JEC", corrections.to_apply)
 
 
 class MuScaReStage(unittest.TestCase):
     def test_muscare_runs_at_histtuple(self):
-        corrections = make_corrections("HistTuple", apply_kinematic_corrections=True)
+        corrections = make_corrections("HistTuple", global_params=downstream())
         corrections.to_apply = {"muScaRe": corrections.to_apply["muScaRe"]}
         calls = []
 
@@ -235,9 +223,7 @@ class InputBranches(unittest.TestCase):
         params["corrections"]["muScaRe"][
             "id_selection"
         ] = "Muon_mediumId && Muon_pt > 3"
-        corrections = make_corrections(
-            "HistTuple", apply_kinematic_corrections=True, global_params=params
-        )
+        corrections = make_corrections("HistTuple", global_params=downstream(params))
         columns = set(corrections.kinematicInputBranches())
         self.assertIn("Muon_mediumId", columns)
         self.assertIn("Muon_pt", columns)
@@ -266,14 +252,16 @@ class InputBranches(unittest.TestCase):
         )
         data = make_corrections("AnaTuple", isData=True, global_params=params)
         self.assertNotIn("PuppiMET_ptUnclusteredUp", data.kinematicInputBranches())
-        # Downstream only with the flag: there the stage computes the kinematic variations.
-        downstream = make_corrections(
-            "HistTuple", apply_kinematic_corrections=True, global_params=params
-        )
-        self.assertIn("metUnclustered", downstream.to_apply)
-        params["corrections"]["metUnclustered"] = {"stages": ["AnaTuple", "HistTuple"]}
+        # Allowed at the stages that compute kinematic variations, refused elsewhere.
+        for stage in ["AnalysisCache", "HistTuple"]:
+            corrections = make_corrections(
+                stage, global_params=downstream(params, stage)
+            )
+            self.assertIn("metUnclustered", corrections.to_apply)
         with self.assertRaisesRegex(RuntimeError, "metUnclustered"):
-            make_corrections("HistTuple", global_params=params)
+            make_corrections(
+                "AnaTupleMerge", global_params=downstream(params, "AnaTupleMerge")
+            )
 
     def test_no_kinematic_corrections(self):
         self.assertEqual(make_corrections("HistTuple").kinematicInputBranches(), [])
@@ -373,12 +361,20 @@ class Record(unittest.TestCase):
 
     def test_same_configuration_downstream_agrees(self):
         production = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
-        downstream = self.stub_providers(
-            make_corrections("HistTuple", apply_kinematic_corrections=True)
+        # The production of an analysis that computes downstream has the same configuration.
+        production_ds = self.stub_providers(
+            make_corrections("AnaTuple", global_params=downstream())
+        ).kinematicRecord()
+        here = self.stub_providers(
+            make_corrections("HistTuple", global_params=downstream())
         ).kinematicRecord()
         self.assertEqual(
             Corrections.kinematicRecordKey(production),
-            Corrections.kinematicRecordKey(downstream),
+            Corrections.kinematicRecordKey(here),
+        )
+        self.assertEqual(
+            Corrections.kinematicRecordKey(production_ds),
+            Corrections.kinematicRecordKey(here),
         )
 
     def test_payload_paths_do_not_matter(self):
@@ -417,18 +413,16 @@ class Record(unittest.TestCase):
         production = self.stub_providers(
             make_corrections("AnaTuple", global_params=params)
         ).kinematicRecord()
-        downstream = self.stub_providers(
-            make_corrections(
-                "HistTuple", apply_kinematic_corrections=True, global_params=params
-            )
+        here = self.stub_providers(
+            make_corrections("HistTuple", global_params=downstream(params))
         ).kinematicRecord()
         self.assertNotEqual(
             Corrections.kinematicRecordKey(production)["muScaRe"],
-            Corrections.kinematicRecordKey(downstream)["muScaRe"],
+            Corrections.kinematicRecordKey(here)["muScaRe"],
         )
         self.assertEqual(
             Corrections.kinematicRecordKey(production)["JEC"],
-            Corrections.kinematicRecordKey(downstream)["JEC"],
+            Corrections.kinematicRecordKey(here)["JEC"],
         )
 
     def test_met_type_differs(self):
@@ -484,19 +478,16 @@ class Record(unittest.TestCase):
                 production = self.stub_providers(
                     make_corrections("AnaTuple", global_params=params, isData=isData)
                 ).kinematicRecord()
-                downstream = self.stub_providers(
+                here = self.stub_providers(
                     make_corrections(
-                        "HistTuple",
-                        apply_kinematic_corrections=True,
-                        global_params=params,
-                        isData=isData,
+                        "HistTuple", global_params=downstream(params), isData=isData
                     )
                 ).kinematicRecord()
                 self.assertEqual(production["metUnclustered"], {"options": {}})
                 self.assertIn("MET", production)
                 self.assertEqual(
                     Corrections.kinematicRecordKey(production),
-                    Corrections.kinematicRecordKey(downstream),
+                    Corrections.kinematicRecordKey(here),
                 )
 
     def test_no_kinematic_corrections(self):

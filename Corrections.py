@@ -122,11 +122,7 @@ class Corrections:
         isData,
         trigger_class,
         aggregated_caches=None,
-        apply_kinematic_corrections=False,
     ):
-        # apply_kinematic_corrections: apply the kinematic corrections configured for the analysis at
-        # this stage too, whatever their stages say, to compute kinematic variations downstream of
-        # the AnaTuple production.
         self.global_params = setup.global_params
         # {producer -> localized aggregated-cache file path}, provided by the task layer
         # (law localizes the AnalysisCacheAggregationTask output). Used for version-dependent
@@ -197,11 +193,7 @@ class Corrections:
                             f"correction {corr_name} in {cfg_name}: a shape weight is"
                             " computed at AnaTuple, so its stages must include AnaTuple."
                         )
-                applied_here = stage in corr_stages or (
-                    apply_kinematic_corrections
-                    and corr_name in Corrections.kinematic_corrections
-                )
-                if not applied_here:
+                if stage not in corr_stages:
                     continue
                 if corr_name in self.to_apply or corr_name in disabled_shape_weights:
                     print(
@@ -222,16 +214,16 @@ class Corrections:
                 self.to_apply[corr_name] = corr_params
 
         # The MET unclustered-energy variations are built from NanoAOD branches, as new shifted
-        # trees: at AnaTuple, or where the kinematic corrections are applied downstream (the stages
-        # that call applyScaleUncertainties).
-        if (
-            "metUnclustered" in self.to_apply
-            and stage != "AnaTuple"
-            and not apply_kinematic_corrections
+        # trees: at the stages that call applyScaleUncertainties (AnaTuple, and AnalysisCache and
+        # HistTuple when they compute kinematic variations).
+        if "metUnclustered" in self.to_apply and stage not in (
+            "AnaTuple",
+            "AnalysisCache",
+            "HistTuple",
         ):
             raise RuntimeError(
-                f"correction metUnclustered: stage {stage} is not allowed, it applies at the"
-                " AnaTuple stage only, or downstream with apply_kinematic_corrections."
+                f"correction metUnclustered: stage {stage} is not allowed, it applies at"
+                " AnaTuple, or at AnalysisCache and HistTuple to compute kinematic variations."
             )
 
         if len(self.to_apply) > 0:
