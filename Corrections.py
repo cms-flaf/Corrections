@@ -65,8 +65,9 @@ def _providerRecord(provider):
 
 
 class Corrections:
-    # Corrections that change reconstructed four-momenta, and through them MET: the Central
-    # kinematics and the shape variations defined by applyScaleUncertainties.
+    # Corrections that change reconstructed four-momenta and, through them, MET, or MET alone
+    # (metUnclustered, variations only): the Central kinematics and the shape variations defined
+    # by applyScaleUncertainties.
     kinematic_corrections = (
         "tauES",
         "eleES",
@@ -230,7 +231,7 @@ class Corrections:
         ):
             raise RuntimeError(
                 f"correction metUnclustered: stage {stage} is not allowed, it applies at the"
-                " AnaTuple stage only."
+                " AnaTuple stage only, or downstream with apply_kinematic_corrections."
             )
 
         if len(self.to_apply) > 0:

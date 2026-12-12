@@ -27,8 +27,8 @@ one process each get their own objects. Trigger corrections exist for the Run 3 
 
 The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JEC, JER, muScaRe,
 metUnclustered)
-change object four-momenta and, through them, MET; `applyScaleUncertainties` defines their Central
-values and variations. They are usually configured at stage `AnaTuple`.
+change object four-momenta and, through them, MET (metUnclustered: MET alone, variations only);
+`applyScaleUncertainties` defines their Central values and variations. They are usually configured at stage `AnaTuple`.
 - An instance created with `apply_kinematic_corrections=True` applies them at its own stage as well,
   whatever their configured stages say. It is meant for computing the kinematic variations at
   AnalysisCache and HistTuple, on an anaTuple that keeps their inputs. The stage-keyed muScaRe options (`scare_enabled`, `fsr_enabled`)

@@ -475,6 +475,30 @@ class Record(unittest.TestCase):
             },
         )
 
+    def test_met_unclustered(self):
+        # Options only (it has no provider); the same key at production and downstream.
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["corrections"]["metUnclustered"] = {"stage": "AnaTuple"}
+        for isData in [False, True]:
+            with self.subTest(isData=isData):
+                production = self.stub_providers(
+                    make_corrections("AnaTuple", global_params=params, isData=isData)
+                ).kinematicRecord()
+                downstream = self.stub_providers(
+                    make_corrections(
+                        "HistTuple",
+                        apply_kinematic_corrections=True,
+                        global_params=params,
+                        isData=isData,
+                    )
+                ).kinematicRecord()
+                self.assertEqual(production["metUnclustered"], {"options": {}})
+                self.assertIn("MET", production)
+                self.assertEqual(
+                    Corrections.kinematicRecordKey(production),
+                    Corrections.kinematicRecordKey(downstream),
+                )
+
     def test_no_kinematic_corrections(self):
         self.assertEqual(make_corrections("HistTuple").kinematicRecord(), {})
 
