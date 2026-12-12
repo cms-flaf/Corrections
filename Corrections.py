@@ -384,6 +384,7 @@ class Corrections:
                 ana=self.to_apply.get("fatjet", {}).get("ana", ""),
                 tagger=self.to_apply.get("fatjet", {}).get("tagger", ""),
                 fatjetName=self.to_apply.get("fatjet", {}).get("fatJetName", ""),
+                light_mistag=self.to_apply.get("fatjet", {}).get("light_mistag", False),
                 isData=self.isData,
             )
         return self.fatjet_
