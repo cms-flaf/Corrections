@@ -232,6 +232,15 @@ class Corrections:
                 file=sys.stderr,
             )
 
+        # The AK8 jet mass variations (fatjet_mass) are built from NanoAOD gen branches, as new
+        # shifted trees: AnaTuple only. Checked here, as applyScaleUncertainties is called only
+        # there.
+        if "fatjet_mass" in self.to_apply and stage != "AnaTuple":
+            raise RuntimeError(
+                f"correction fatjet_mass: stage {stage} is not allowed, it applies at the"
+                " AnaTuple stage only."
+            )
+
         # What each shape weight does at this stage. It is computed at AnaTuple, where the
         # anaCache denominators are summed, and read back at the later stages, where the base
         # weights are built from the persisted branches. A shape weight the dataset disables
@@ -314,6 +323,7 @@ class Corrections:
         self.puJetID_ = None
         self.jet_ = None
         self.fatjet_ = None
+        self.fatjet_mass_ = None
         self.Vpt_ = None
         self.JetVetoMap_ = None
         self.btag_shape_norm_ = None
@@ -480,6 +490,14 @@ class Corrections:
         return self.fatjet_
 
     @property
+    def fatjet_mass(self):
+        if self.fatjet_mass_ is None:
+            from .fatjet_mass import FatJetMassProducer
+
+            self.fatjet_mass_ = FatJetMassProducer(self.to_apply.get("fatjet_mass", {}))
+        return self.fatjet_mass_
+
+    @property
     def btag(self):
         if self.btag_ is None:
             from .btag import bTagCorrProducer
@@ -641,6 +659,9 @@ class Corrections:
             df, source_dict = self.jet.getP4Variations(
                 df, source_dict, apply_jer, apply_jes, apply_jet_horns_fix_
             )
+        # AK8 mass scale and resolution (MC only): after JEC/JER, which they start from.
+        if "fatjet_mass" in self.to_apply and not self.isData:
+            df, source_dict = self.fatjet_mass.getP4Variations(df, source_dict)
         if "muScaRe" in self.to_apply:
             df, source_dict = self.muScaRe.getP4Variations(df, source_dict)
         if (
