@@ -705,7 +705,7 @@ class Corrections:
         muScaRe options resolved for this stage) and the C++ provider it uses, with every payload
         file given by path and SHA-256. kinematicRecordKey(record) is the part that has to agree
         between two stages; the paths may differ between checkouts."""
-        # The correction's C++ provider; metUnclustered has none (NanoAOD branches only).
+        # The correction's C++ provider; metUnclustered and fatjet_mass have none.
         providers = {
             "tauES": "tau",
             "eleES": "ele",
