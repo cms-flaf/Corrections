@@ -760,6 +760,10 @@ class Corrections:
                     "event",
                 ]
             )
+            # The soft-drop mass of the AK8 jets is rebuilt from their subjets.
+            from .jet import JetCorrProducer
+
+            columns.update(JetCorrProducer.subjet_inputs)
             if not self.isData:
                 columns.update(
                     [
