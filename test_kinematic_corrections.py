@@ -224,7 +224,19 @@ class InputBranches(unittest.TestCase):
         )
         self.assertIn("Electron_seedGain", columns)
         # The soft-drop mass is rebuilt from the subjets in data too.
-        self.assertIn("SubJet_rawFactor", columns)
+        self.assertTrue(
+            {
+                "FatJet_msoftdrop",
+                "FatJet_subJetIdx1",
+                "FatJet_subJetIdx2",
+                "SubJet_pt",
+                "SubJet_eta",
+                "SubJet_phi",
+                "SubJet_mass",
+                "SubJet_rawFactor",
+            }
+            <= columns
+        )
         self.assertFalse({c for c in columns if c.startswith("Gen")})
         self.assertNotIn("Tau_genMatch", columns)
 
