@@ -326,6 +326,9 @@ class JetCorrProducer:
         fatjer_tag = JetCorrProducer.jer_tag_map[campaign]
         fatalgo = JetCorrProducer.fatjet_algorithm
 
+        # Kept for tests that evaluate the JEC independently.
+        self.jet_jsonFile = jet_jsonFile
+        self.other_jec_tag = other_jec_tag
         declareProviderHeader("jet.h")
         self.provider = CppProvider(
             "correction::JetCorrectionProvider",
@@ -354,17 +357,7 @@ class JetCorrProducer:
         )
         apply_jer = "true" if apply_JER and not self.isData else "false"
         reapply_jec = "true"  # by the time being
-        require_run_number = "false"
-        if self.isData:
-            require_run_number = "true"
-        if self.campaign == "2023_Summer23BPix":
-            require_run_number = "true"
-        wantPhi = (
-            "true"
-            if (self.campaign == "2023_Summer23BPix" and self.isData)
-            or (self.campaign in ("2024_Summer24", "2025_Summer24", "2026_Summer24"))
-            else "false"
-        )
+        require_run_number, wantPhi = self.jecFlags()
         if not self.isData:
             df = df.Define(
                 "Jet_p4_shifted_map",
@@ -374,22 +367,30 @@ class JetCorrProducer:
                                                                                                                        GenJet_pt, GenJet_eta, GenJet_phi, Jet_genJetIdx)""",
             )
 
-            df = df.Define(
-                "FatJet_p4_shifted_map",
-                f"""{self.provider.ref}->getShiftedP4_FatJet(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass,
-                                                                                                                       FatJet_rawFactor, FatJet_area, Rho_fixedGridRhoFastjetAll, event, {apply_jer},
-                                                                                                                       {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix},
-                                                                                                                       GenJetAK8_pt, GenJetAK8_eta, GenJetAK8_phi, FatJet_genJetAK8Idx)""",
-            )
         else:
             df = df.Define(
                 "Jet_p4_shifted_map",
                 f"""{self.provider.ref}->getShiftedP4_Jet(Jet_pt, Jet_eta, Jet_phi, Jet_mass, Jet_rawFactor, Jet_area, Rho_fixedGridRhoFastjetAll, event, {apply_jer}, {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix})""",
             )
-            df = df.Define(
-                "FatJet_p4_shifted_map",
-                f"""{self.provider.ref}->getShiftedP4_FatJet(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass, FatJet_rawFactor, FatJet_area, Rho_fixedGridRhoFastjetAll, event, {apply_jer}, {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix})""",
+        fatjet_args = f"Rho_fixedGridRhoFastjetAll, event, {apply_jer}, {reapply_jec}, {require_run_number}, run, {wantPhi}, {apply_forward_jet_horns_fix}"
+        if not self.isData:
+            fatjet_args += (
+                ", GenJetAK8_pt, GenJetAK8_eta, GenJetAK8_phi, FatJet_genJetAK8Idx"
             )
+        df = df.Define(
+            "FatJet_p4_shifted_map",
+            f"""{self.provider.ref}->getShiftedP4_FatJet(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass,
+                FatJet_rawFactor, FatJet_area, {fatjet_args})""",
+        )
+        # Soft-drop subjets and soft-drop mass in every variation (getShiftedSubJets). FatJet_msoftdrop stays the
+        # NanoAOD value; the corrected soft-drop mass is the new column FatJet_softDropMass_<syst>.
+        self.requireSubJets(df)
+        df = df.Define(
+            "SubJet_shifts",
+            f"""{self.provider.ref}->getShiftedSubJets(FatJet_pt, FatJet_eta, FatJet_phi, FatJet_mass,
+                FatJet_rawFactor, FatJet_area, FatJet_msoftdrop, FatJet_subJetIdx1, FatJet_subJetIdx2,
+                SubJet_pt, SubJet_eta, SubJet_phi, SubJet_mass, SubJet_rawFactor, {fatjet_args})""",
+        )
         class_name = "JetCorrectionProvider"
 
         apply_jer_list = []
@@ -406,6 +407,7 @@ class JetCorrProducer:
                 source += "year"
             updateSourceDict(source_dict, source_eff, "Jet")
             updateSourceDict(source_dict, source_eff, "FatJet")
+            updateSourceDict(source_dict, source_eff, "SubJet")
             for scale in getScales(source):
                 syst_name = getSystName(source_eff, scale)
                 df = df.Define(
@@ -423,8 +425,46 @@ class JetCorrProducer:
                     f"FatJet_p4_{syst_name}_delta",
                     f"FatJet_p4_{syst_name} - FatJet_p4_{nano}",
                 )
+                key = f"{{::correction::{class_name}::UncSource::{source}, ::correction::UncScale::{scale}}}"
+                df = df.Define(
+                    f"SubJet_p4_{syst_name}", f"SubJet_shifts.subjet_p4.at({key})"
+                )
+                # FLAF's SelectRecoP4 defines FatJet_softDropMass from this column in the tree of the variation.
+                df = df.Define(
+                    f"FatJet_softDropMass_{syst_name}",
+                    f"SubJet_shifts.softdrop_mass.at({key})",
+                )
 
         return df, source_dict
+
+    def jecFlags(self):
+        """(require_run_number, wantPhi) of the JEC calls for this campaign, as C++ literals."""
+        require_run_number = (
+            "true" if self.isData or self.campaign == "2023_Summer23BPix" else "false"
+        )
+        wantPhi = (
+            "true"
+            if (self.campaign == "2023_Summer23BPix" and self.isData)
+            or (self.campaign in ("2024_Summer24", "2025_Summer24", "2026_Summer24"))
+            else "false"
+        )
+        return require_run_number, wantPhi
+
+    subjet_inputs = ["FatJet_msoftdrop", "FatJet_subJetIdx1", "FatJet_subJetIdx2"] + [
+        f"SubJet_{v}" for v in ["pt", "eta", "phi", "mass", "rawFactor"]
+    ]
+
+    @staticmethod
+    def requireSubJets(df):
+        # The soft-drop mass is rebuilt from the subjets whenever JEC/JER is applied: a missing input is an error,
+        # never a silent fallback to the NanoAOD soft-drop mass.
+        columns = set(str(c) for c in df.GetColumnNames())
+        missing = [c for c in JetCorrProducer.subjet_inputs if c not in columns]
+        if missing:
+            raise RuntimeError(
+                "JetCorrProducer: the soft-drop mass is rebuilt from the subjets, but these inputs are missing: "
+                + ", ".join(missing)
+            )
 
     def getEnergyResolution(self, df):
         df = df.Define(

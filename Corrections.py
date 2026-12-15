@@ -673,31 +673,7 @@ class Corrections:
                 df, source_dict, self.global_params["met_type"]
             )
 
-        syst_dict = {}
-        for source, source_objs in source_dict.items():
-            for scale in getScales(source):
-                syst_name = getSystName(source, scale)
-                syst_dict[syst_name] = (source, scale)
-                for obj in ana_reco_objects:
-                    if obj not in source_objs:
-                        suffix = (
-                            "Central"
-                            if f"{obj}_p4_Central" in df.GetColumnNames()
-                            else "nano"
-                        )
-                        if (
-                            obj == "boostedTau"
-                            and "{obj}_p4_{suffix}" not in df.GetColumnNames()
-                        ):
-                            continue
-                        if f"{obj}_p4_{syst_name}" not in df.GetColumnNames():
-                            # print(
-                            #     f"Defining nominal {obj}_p4_{syst_name} as {obj}_p4_{suffix}"
-                            # )
-                            df = df.Define(
-                                f"{obj}_p4_{syst_name}", f"{obj}_p4_{suffix}"
-                            )
-        return df, syst_dict
+        return defineUnshiftedVariations(df, source_dict, ana_reco_objects)
 
     def kinematicRecord(self):
         """What the kinematic corrections in to_apply apply at this stage, for the record an

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "correction.h"
 #include "corrections.h"
 
@@ -21,6 +23,16 @@ namespace correction {
             EC2_year = 10,
             HF_year = 11,
             RelativeSample_year = 12
+        };
+        using ShiftedP4Map = std::map<std::pair<UncSource, UncScale>, RVecLV>;
+        // JER smearing factor of each jet in each variation (1 where the jet is not smeared).
+        using JerFactorMap = std::map<std::pair<UncSource, UncScale>, RVecF>;
+        using ShiftedMassMap = std::map<std::pair<UncSource, UncScale>, RVecF>;
+
+        // Soft-drop subjets and soft-drop mass of the AK8 jets in every variation (see getShiftedSubJets).
+        struct SubJetShifts {
+            ShiftedP4Map subjet_p4;
+            ShiftedMassMap softdrop_mass;
         };
 
         // json_file_name - path to json file with corrections
@@ -68,6 +80,15 @@ namespace correction {
               use_cmpd_jec_(use_cmpd_jec) {
             // map with uncertainty sources should only be filled for MC
             std::cout << "JetCorrectionProvider: init" << std::endl;
+            // JEC levels of the AK4PFPuppi soft-drop subjets of the AK8 jets (see evaluateSubJetJEC): the levels that
+            // MiniAOD applies to them, L2Relative x L3Absolute, and L2L3Residual on data.
+            for (auto const& level : {"L2Relative", "L3Absolute", "L2L3Residual"}) {
+                const std::string level_name(level);
+                if (level_name == "L2L3Residual" && !is_data_)
+                    continue;
+                subjet_jec_levels_.emplace_back(corrset_->at(other_jec_tag + "_" + level_name + "_" + algo),
+                                                level_name == "L2L3Residual");
+            }
             if (!is_data_) {
                 auto const& unc_map_ref = use_regrouped ? unc_map_regrouped : unc_map_total;
                 for (auto const& [unc_source, unc_name] : unc_map_ref) {
@@ -231,7 +252,8 @@ namespace correction {
                                                                            const RVecF& gen_pt_vec = {},
                                                                            const RVecF& gen_eta_vec = {},
                                                                            const RVecF& gen_phi_vec = {},
-                                                                           const RVecI& genJetIdx_vec = {}) const {
+                                                                           const RVecI& genJetIdx_vec = {},
+                                                                           JerFactorMap* jer_factors = nullptr) const {
             std::map<std::pair<UncSource, UncScale>, RVecLV> all_shifted_p4;
             const size_t sz = pt_vec.size();
             // The gen match reads all three gen-jet vectors and the NanoAOD index of every jet.
@@ -260,6 +282,7 @@ namespace correction {
 
             for (const auto& [unc_source, unc_scale] : variations) {
                 RVecLV shifted_p4(sz);
+                RVecF jer_factor(sz, 1.f);
                 for (size_t i = 0; i < sz; ++i) {
                     const float eta = eta_vec[i];
                     const float phi = phi_vec[i];
@@ -415,6 +438,7 @@ namespace correction {
                         corrected_pt *= jersmear_factor;
                         corrected_mass *= jersmear_factor;
                     }
+                    jer_factor[i] = jersmear_factor;
 
                     // ====================================================
                     // JES uncertainties
@@ -439,6 +463,8 @@ namespace correction {
                 }
 
                 all_shifted_p4.insert({{unc_source, unc_scale}, shifted_p4});
+                if (jer_factors)
+                    jer_factors->insert({{unc_source, unc_scale}, jer_factor});
             }
 
             return all_shifted_p4;
@@ -534,6 +560,202 @@ namespace correction {
                                      FatJet_genJetIdx);
         }
 
+        // JEC factor of one AK4PFPuppi soft-drop subjet: L2Relative x L3Absolute (x L2L3Residual on data), the levels
+        // that MiniAOD applies to the subjets. Inputs are matched by name, so the era differences (JetPhi in 2023BPix
+        // and later, run in the data residual) need no flags. As for the AK4 jets (evaluateJECSeparately), the 2024
+        // data residual of a subjet with 2 < |eta| < 2.5 and pt < 30 GeV is taken at pt = 30 GeV.
+        float evaluateSubJetJEC(float pt_raw, float eta, float phi, unsigned int run) const {
+            if (pt_raw <= 0.f)
+                return 1.f;
+            const bool is2024Eta2To2p5 = year_ == "2024" && std::abs(eta) > 2.f && std::abs(eta) < 2.5f;
+            double pt = pt_raw;
+            for (auto const& [corr, is_residual] : subjet_jec_levels_) {
+                const double pt_input = (is_residual && is2024Eta2To2p5 && pt < 30.) ? 30. : pt;
+                std::vector<Variable::Type> inputs;
+                for (auto const& var : corr->inputs()) {
+                    const std::string& name = var.name();
+                    double value;
+                    if (name == "JetPt")
+                        value = pt_input;
+                    else if (name == "JetEta")
+                        value = eta;
+                    else if (name == "JetPhi")
+                        value = phi;
+                    else if (name == "run")
+                        value = run;
+                    else
+                        throw std::runtime_error("JetCorrectionProvider: unexpected input " + name + " of " +
+                                                 corr->name());
+                    if (var.type() == Variable::VarType::integer)
+                        inputs.emplace_back(static_cast<int>(value));
+                    else
+                        inputs.emplace_back(value);
+                }
+                pt *= corr->evaluate(inputs);
+            }
+            return static_cast<float>(pt / pt_raw);
+        }
+
+        // Soft-drop subjets and soft-drop mass of the AK8 jets in every variation of getShiftedP4_FatJet.
+        // NanoAOD FatJet_msoftdrop is groomedMass("SoftDropPuppi"): the mass of the sum of the soft-drop subjets, as
+        // corrected at the MiniAOD step (AK4PFPuppi L2Relative x L3Absolute, x L2L3Residual on data). NanoAOD copies
+        // the subjets unchanged and re-corrects only the AK8 jet. If that JEC differs from the current one (2023 data
+        // NanoAODv12: subjet JEC 1.00-1.03 vs 1.11-1.17 now), the stored soft-drop mass is biased. Here, in every
+        // variation:
+        //  - each subjet is uncorrected with SubJet_rawFactor and corrected again with evaluateSubJetJEC;
+        //  - in MC it takes the JER smearing factor of its AK8 jet (the nearest in dR if two AK8 jets list it), and
+        //    the JES uncertainty sources of the AK4 jets at its own eta and pt;
+        //  - the soft-drop mass is the mass of the sum of the subjets, as in NanoAOD. An AK8 jet with one subjet
+        //    takes its mass, an AK8 jet without subjets keeps the NanoAOD value (-1). A subjet with pt <= 0 is a
+        //    null vector, so it adds nothing. Any other subjet index pair cannot come from NanoAOD and throws.
+        // The AK8 jets are shifted as in getShiftedP4_FatJet, which is called again here for their JER factors.
+        template <typename IdxVec>
+        SubJetShifts getShiftedSubJets(const RVecF& FatJet_pt,
+                                       const RVecF& FatJet_eta,
+                                       const RVecF& FatJet_phi,
+                                       const RVecF& FatJet_mass,
+                                       const RVecF& FatJet_rawFactor,
+                                       const RVecF& FatJet_area,
+                                       const RVecF& FatJet_msoftdrop,
+                                       const IdxVec& FatJet_subJetIdx1,
+                                       const IdxVec& FatJet_subJetIdx2,
+                                       const RVecF& SubJet_pt,
+                                       const RVecF& SubJet_eta,
+                                       const RVecF& SubJet_phi,
+                                       const RVecF& SubJet_mass,
+                                       const RVecF& SubJet_rawFactor,
+                                       const float rho,
+                                       int event,
+                                       bool apply_jer,
+                                       bool reapply_jec,
+                                       bool require_run_number,
+                                       const unsigned int run,
+                                       bool wantPhi,
+                                       bool apply_forward_jet_horns_fix,
+                                       const RVecF& GenFatJet_pt = {},
+                                       const RVecF& GenFatJet_eta = {},
+                                       const RVecF& GenFatJet_phi = {},
+                                       const RVecI& FatJet_genJetIdx = {}) const {
+            JerFactorMap jer_factors;
+            getShiftedP4_Base(FatJet_pt,
+                              FatJet_eta,
+                              FatJet_phi,
+                              FatJet_mass,
+                              FatJet_rawFactor,
+                              FatJet_area,
+                              rho,
+                              event,
+                              apply_jer,
+                              reapply_jec,
+                              require_run_number,
+                              run,
+                              wantPhi,
+                              apply_forward_jet_horns_fix,
+                              fat_unc_map_,
+                              fat_corrset_,
+                              fat_corr_jer_sf_,
+                              fat_corr_jer_sfUnc_,
+                              fat_jersmear_corr_,
+                              fat_corr_jer_res_,
+                              false,
+                              GenFatJet_pt,
+                              GenFatJet_eta,
+                              GenFatJet_phi,
+                              FatJet_genJetIdx,
+                              &jer_factors);
+
+            const size_t n_fat = FatJet_pt.size();
+            const int n_sub = SubJet_pt.size();
+            auto is_valid = [n_sub](int idx) { return idx >= 0 && idx < n_sub; };
+
+            // Subjet indices of each AK8 jet: (-1, -1) for none, (i, -1) for one; anything else is not NanoAOD.
+            std::vector<std::array<int, 2>> fat_subjets(n_fat);
+            for (size_t i = 0; i < n_fat; ++i) {
+                const int idx1 = FatJet_subJetIdx1[i];
+                const int idx2 = FatJet_subJetIdx2[i];
+                const bool ok = (idx1 == -1 && idx2 == -1) || (is_valid(idx1) && (idx2 == -1 || is_valid(idx2)));
+                if (!ok)
+                    throw std::runtime_error("JetCorrectionProvider: invalid subjet indices (" + std::to_string(idx1) +
+                                             ", " + std::to_string(idx2) + ") of AK8 jet " + std::to_string(i) +
+                                             " with " + std::to_string(n_sub) + " subjets");
+                fat_subjets[i] = {idx1, idx2};
+            }
+
+            // AK8 jet of each subjet, for its JER smearing factor: the nearest in dR if two AK8 jets list it.
+            std::vector<int> parent(n_sub, -1);
+            std::vector<double> parent_dr2(n_sub, std::numeric_limits<double>::max());
+            for (size_t i = 0; i < n_fat; ++i) {
+                for (int idx : fat_subjets[i]) {
+                    if (idx < 0)
+                        continue;
+                    const double dphi = ROOT::Math::VectorUtil::Phi_mpi_pi(SubJet_phi[idx] - FatJet_phi[i]);
+                    const double deta = SubJet_eta[idx] - FatJet_eta[i];
+                    const double dr2 = dphi * dphi + deta * deta;
+                    if (dr2 < parent_dr2[idx]) {
+                        parent_dr2[idx] = dr2;
+                        parent[idx] = static_cast<int>(i);
+                    }
+                }
+            }
+
+            // Subjets with the current JEC.
+            RVecF sub_pt(SubJet_pt), sub_mass(SubJet_mass);
+            if (reapply_jec) {
+                for (int k = 0; k < n_sub; ++k) {
+                    const float raw = 1.f - SubJet_rawFactor[k];
+                    const float pt_raw = SubJet_pt[k] * raw;
+                    const float jec = evaluateSubJetJEC(pt_raw, SubJet_eta[k], SubJet_phi[k], run);
+                    sub_pt[k] = pt_raw * jec;
+                    sub_mass[k] = SubJet_mass[k] * raw * jec;
+                }
+            }
+
+            SubJetShifts result;
+            for (auto const& [key, fat_jer] : jer_factors) {
+                const auto& [unc_source, unc_scale] = key;
+                const bool is_jes = unc_source != UncSource::Central && unc_source != UncSource::JER;
+                Correction::Ref jes_unc;
+                if (is_jes)
+                    jes_unc = corrset_->at(unc_map_.at(unc_source));
+
+                RVecLV sub_p4(n_sub);
+                for (int k = 0; k < n_sub; ++k) {
+                    float pt = sub_pt[k];
+                    float mass = sub_mass[k];
+                    if (pt <= 0.f)
+                        continue;  // left as a null vector and out of the soft-drop mass
+                    if (parent[k] >= 0) {
+                        pt *= fat_jer[parent[k]];
+                        mass *= fat_jer[parent[k]];
+                    }
+                    if (is_jes) {
+                        const float sf = 1.f + static_cast<int>(unc_scale) * jes_unc->evaluate({SubJet_eta[k], pt});
+                        pt *= sf;
+                        mass *= sf;
+                    }
+                    sub_p4[k] = LorentzVectorM(pt, SubJet_eta[k], SubJet_phi[k], mass);
+                }
+
+                RVecF msd(FatJet_msoftdrop);
+                for (size_t i = 0; i < n_fat; ++i) {
+                    LorentzVectorM sum;
+                    bool any = false;
+                    for (int idx : fat_subjets[i]) {
+                        if (idx >= 0) {
+                            sum += sub_p4[idx];
+                            any = true;
+                        }
+                    }
+                    if (any)
+                        msd[i] = sum.M();
+                }
+
+                result.subjet_p4.insert({key, sub_p4});
+                result.softdrop_mass.insert({key, msd});
+            }
+            return result;
+        }
+
         RVecF GetResolutions(RVecF pt, RVecF mass, RVecF const& raw_factor, RVecF const& eta, float rho) const {
             size_t sz = pt.size();
             RVecF res(sz);
@@ -557,6 +779,7 @@ namespace correction {
         Correction::Ref corr_jer_sfUnc_;
         Correction::Ref corr_jer_res_;
         CompoundCorrection::Ref cmpd_corr_;
+        std::vector<std::pair<Correction::Ref, bool>> subjet_jec_levels_;  // level, is L2L3Residual
         std::map<UncSource, std::string> fat_unc_map_;
         std::unique_ptr<CorrectionSet> fat_corrset_;
         Correction::Ref fat_jersmear_corr_;  // aka shared_ptr<Correction const>, sizeof = 8

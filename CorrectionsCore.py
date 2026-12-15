@@ -386,3 +386,36 @@ def getChannelIdString(df, channel_id_column):
         raise RuntimeError(
             f"getChannelIdString: unsupported column type {column_type} for {channel_id_column}"
         )
+
+
+def defineUnshiftedVariations(df, source_dict, ana_reco_objects):
+    """Complete every variation of source_dict and return (df, syst_dict).
+
+    An object that a source does not shift keeps its Central correction in the tree of that source
+    (its nano p4 if it has none): <obj>_p4_<syst> = <obj>_p4_{Central|nano}. The soft-drop mass of the
+    AK8 jets is the mass of their subjets, so it follows SubJet:
+    FatJet_softDropMass_<syst> = FatJet_softDropMass_{Central|nano}, with the same suffix.
+    """
+    syst_dict = {}
+    for source, source_objs in source_dict.items():
+        for scale in getScales(source):
+            syst_name = getSystName(source, scale)
+            syst_dict[syst_name] = (source, scale)
+            for obj in ana_reco_objects:
+                if obj not in source_objs:
+                    suffix = (
+                        "Central"
+                        if f"{obj}_p4_Central" in df.GetColumnNames()
+                        else "nano"
+                    )
+                    if (
+                        obj == "boostedTau"
+                        and "{obj}_p4_{suffix}" not in df.GetColumnNames()
+                    ):
+                        continue
+                    if f"{obj}_p4_{syst_name}" not in df.GetColumnNames():
+                        df = df.Define(f"{obj}_p4_{syst_name}", f"{obj}_p4_{suffix}")
+                    msd = f"FatJet_softDropMass_{syst_name}"
+                    if obj == "SubJet" and msd not in df.GetColumnNames():
+                        df = df.Define(msd, f"FatJet_softDropMass_{suffix}")
+    return df, syst_dict
