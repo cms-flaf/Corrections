@@ -396,12 +396,13 @@ class TestFatJetMassWiring(unittest.TestCase):
         self.assertEqual(syst_dict, {"Central": ("Central", "Central")})
 
     def test_other_stage_is_refused(self):
+        # Allowed where applyScaleUncertainties runs: AnaTuple, AnalysisCache, HistTuple.
         params = dict(GLOBAL_PARAMS)
         params["corrections"] = {
-            "fatjet_mass": {"stages": ["AnaTuple", "HistTuple"], **CONFIG}
+            "fatjet_mass": {"stages": ["AnaTuple", "AnaTupleMerge"], **CONFIG}
         }
         with self.assertRaisesRegex(RuntimeError, "fatjet_mass"):
-            _make_corrections(False, stage="HistTuple", global_params=params)
+            _make_corrections(False, stage="AnaTupleMerge", global_params=params)
         _make_corrections(False, stage="AnaTuple", global_params=params)
 
 

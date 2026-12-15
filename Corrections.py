@@ -66,8 +66,8 @@ def _providerRecord(provider):
 
 class Corrections:
     # Corrections that change reconstructed four-momenta and, through them, MET, or MET alone
-    # (metUnclustered, variations only): the Central kinematics and the shape variations defined
-    # by applyScaleUncertainties.
+    # (metUnclustered) or the AK8 jet mass alone (fatjet_mass), variations only: the Central
+    # kinematics and the shape variations defined by applyScaleUncertainties.
     kinematic_corrections = (
         "tauES",
         "eleES",
@@ -75,6 +75,7 @@ class Corrections:
         "JER",
         "muScaRe",
         "metUnclustered",
+        "fatjet_mass",
     )
     # Other corrections that read reconstructed objects (weights, and the bosonic recoil of MET):
     # a kinematic variation changes their result, so they have to be evaluated on the objects
@@ -213,32 +214,24 @@ class Corrections:
                     continue
                 self.to_apply[corr_name] = corr_params
 
-        # The MET unclustered-energy variations are built from NanoAOD branches, as new shifted
-        # trees: at the stages that call applyScaleUncertainties (AnaTuple, and AnalysisCache and
-        # HistTuple when they compute kinematic variations).
-        if "metUnclustered" in self.to_apply and stage not in (
-            "AnaTuple",
-            "AnalysisCache",
-            "HistTuple",
-        ):
-            raise RuntimeError(
-                f"correction metUnclustered: stage {stage} is not allowed, it applies at"
-                " AnaTuple, or at AnalysisCache and HistTuple to compute kinematic variations."
-            )
+        # The MET unclustered-energy and AK8 jet mass variations are built from NanoAOD branches,
+        # as new shifted trees: at the stages that call applyScaleUncertainties (AnaTuple, and
+        # AnalysisCache and HistTuple when they compute kinematic variations).
+        for name in ["metUnclustered", "fatjet_mass"]:
+            if name in self.to_apply and stage not in (
+                "AnaTuple",
+                "AnalysisCache",
+                "HistTuple",
+            ):
+                raise RuntimeError(
+                    f"correction {name}: stage {stage} is not allowed, it applies at AnaTuple,"
+                    " or at AnalysisCache and HistTuple to compute kinematic variations."
+                )
 
         if len(self.to_apply) > 0:
             print(
                 f"Corrections to apply: {', '.join(self.to_apply.keys())}",
                 file=sys.stderr,
-            )
-
-        # The AK8 jet mass variations (fatjet_mass) are built from NanoAOD gen branches, as new
-        # shifted trees: AnaTuple only. Checked here, as applyScaleUncertainties is called only
-        # there.
-        if "fatjet_mass" in self.to_apply and stage != "AnaTuple":
-            raise RuntimeError(
-                f"correction fatjet_mass: stage {stage} is not allowed, it applies at the"
-                " AnaTuple stage only."
             )
 
         # What each shape weight does at this stage. It is computed at AnaTuple, where the
@@ -829,6 +822,27 @@ class Corrections:
                         "FsrPhoton_electronIdx",
                     ]
                 )
+        if "fatjet_mass" in self.to_apply and not self.isData:
+            columns.update(
+                [
+                    "FatJet_particleNet_massCorr",
+                    "FatJet_genJetAK8Idx",
+                    "GenPart_pdgId",
+                    "GenPart_genPartIdxMother",
+                    "GenPart_eta",
+                    "GenPart_phi",
+                    "GenPart_mass",
+                    "GenJetAK8_eta",
+                    "GenJetAK8_phi",
+                    "SubGenJetAK8_pt",
+                    "SubGenJetAK8_eta",
+                    "SubGenJetAK8_phi",
+                    "SubGenJetAK8_mass",
+                    "run",
+                    "luminosityBlock",
+                    "event",
+                ]
+            )
         if "metUnclustered" in self.to_apply and not self.isData:
             met = self.global_params["met_type"]
             columns.update(

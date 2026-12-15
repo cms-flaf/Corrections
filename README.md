@@ -26,8 +26,9 @@ one process each get their own objects. Trigger corrections exist for the Run 3 
 ## Kinematic corrections downstream of the AnaTuple
 
 The kinematic corrections (`Corrections.kinematic_corrections`: tauES, eleES, JEC, JER, muScaRe,
-metUnclustered)
-change object four-momenta and, through them, MET (metUnclustered: MET alone, variations only);
+metUnclustered, fatjet_mass)
+change object four-momenta and, through them, MET (metUnclustered: MET alone; fatjet_mass: the AK8
+jet mass alone; variations only);
 `applyScaleUncertainties` defines their Central values and variations. They are usually configured at stage `AnaTuple`.
 - To compute the kinematic variations at AnalysisCache and HistTuple, on an anaTuple that keeps
   their inputs, the analysis adds those stages to their `stages` (FLAF stops a job that computes

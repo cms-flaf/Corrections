@@ -2,7 +2,8 @@
 
 - to_apply is what the stages say: a kinematic correction applies downstream only when its stages
   list that stage.
-- muScaRe can be applied at any stage; metUnclustered at AnaTuple, AnalysisCache and HistTuple.
+- muScaRe can be applied at any stage; metUnclustered and fatjet_mass at AnaTuple, AnalysisCache and
+  HistTuple.
 - Every correction name the code refers to is classified as kinematic, object-dependent or
   event-level.
 - kinematicInputBranches lists the columns the kinematic corrections read.
@@ -234,6 +235,35 @@ class InputBranches(unittest.TestCase):
             make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
         )
         self.assertNotIn("FsrPhoton_pt", at_anatuple)
+
+    def test_fatjet_mass(self):
+        # Every column the C++ calls of fatjet_mass.py read is listed (MC only).
+        with open(os.path.join(repo, "fatjet_mass.py")) as f:
+            source = f.read()
+        body = source[source.index("    def getP4Variations") :]
+        read = set()
+        for call in re.findall(r'::\w+\((.*?)\)"', body, re.S):
+            read |= set(
+                re.findall(
+                    r"\b(?:GenPart|GenJetAK8|SubGenJetAK8|FatJet)_\w+\b"
+                    r"|\brun\b|\bluminosityBlock\b|\bevent\b",
+                    call,
+                )
+            )
+        self.assertGreater(len(read), 10)
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["corrections"]["fatjet_mass"] = {"stage": "AnaTuple"}
+        columns = set(
+            make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
+        )
+        self.assertEqual(read - columns, set())
+        data = make_corrections("AnaTuple", isData=True, global_params=params)
+        self.assertNotIn("SubGenJetAK8_mass", data.kinematicInputBranches())
+        for stage in ["AnalysisCache", "HistTuple"]:
+            corrections = make_corrections(
+                stage, global_params=downstream(params, stage)
+            )
+            self.assertIn("fatjet_mass", corrections.to_apply)
 
     def test_met_unclustered(self):
         params = copy.deepcopy(GLOBAL_PARAMS)
@@ -467,6 +497,22 @@ class Record(unittest.TestCase):
                     "provider": {"args": [{"sha256": "s"}]},
                 }
             },
+        )
+
+    def test_fatjet_mass(self):
+        # Options only (a Python producer, no C++ provider); the same key downstream.
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["corrections"]["fatjet_mass"] = {"stage": "AnaTuple", "jms": 0.02}
+        production = self.stub_providers(
+            make_corrections("AnaTuple", global_params=params)
+        ).kinematicRecord()
+        here = self.stub_providers(
+            make_corrections("HistTuple", global_params=downstream(params))
+        ).kinematicRecord()
+        self.assertEqual(production["fatjet_mass"], {"options": {"jms": 0.02}})
+        self.assertEqual(
+            Corrections.kinematicRecordKey(production),
+            Corrections.kinematicRecordKey(here),
         )
 
     def test_met_unclustered(self):
