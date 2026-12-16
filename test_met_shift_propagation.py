@@ -388,12 +388,13 @@ class TestMetUnclusteredWiring(unittest.TestCase):
         self.assertEqual(syst_dict, {central: (central, central)})
 
     def test_other_stage_is_refused(self):
+        # Allowed where applyScaleUncertainties runs: AnaTuple, AnalysisCache, HistTuple.
         params = dict(GLOBAL_PARAMS_UNCL)
         params["corrections"] = {
-            "metUnclustered": {"stages": ["AnaTuple", "HistTuple"]}
+            "metUnclustered": {"stages": ["AnaTuple", "AnaTupleMerge"]}
         }
         with self.assertRaisesRegex(RuntimeError, "metUnclustered"):
-            _make_corrections(False, stage="HistTuple", global_params=params)
+            _make_corrections(False, stage="AnaTupleMerge", global_params=params)
         _make_corrections(False, stage="AnaTuple", global_params=params)
 
 
