@@ -11,7 +11,30 @@ namespace correction {
             Hbb = 0,
             Hcc = 1,
             tau21 = 2,
+            // light-flavour (hadronFlavour not 4 or 5) mistag SF, one independent source per pT bin (HH_bbWW#264)
+            light_pt200to300 = 3,
+            light_pt300to350 = 4,
+            light_pt350to425 = 5,
+            light_pt425toInf = 6,
         };
+
+        static bool isLight(int hadronFlavour) { return hadronFlavour != 4 && hadronFlavour != 5; }
+
+        // systematic key of the light-flavour SF json: "nominal", "up_<bin>" or "down_<bin>"
+        static std::string getLightScaleStr(UncSource source, UncScale scale) {
+            static const std::map<UncSource, std::string> bins = {
+                {UncSource::light_pt200to300, "pt200to300"},
+                {UncSource::light_pt300to350, "pt300to350"},
+                {UncSource::light_pt350to425, "pt350to425"},
+                {UncSource::light_pt425toInf, "pt425toInf"},
+            };
+            if (source == UncSource::Central || scale == UncScale::Central)
+                return "nominal";
+            const auto iter = bins.find(source);
+            if (iter == bins.end())
+                throw std::runtime_error("Unknown light-flavour fatjet SF source");
+            return (scale == UncScale::Up ? "up_" : "down_") + iter->second;
+        }
 
         static bool sourceApplies(UncSource source, int hadronFlavour) {
             if (source == UncSource::Hbb)
@@ -45,6 +68,17 @@ namespace correction {
               Hbb_(corrections_->at(Hbb_key)),
               Hcc_(corrections_->at(Hcc_key)) {}
 
+        // with the light-flavour mistag SF (separate json, key per campaign)
+        FatJetCorrProvider(const std::string& fatjetFile,
+                           const std::string& Hbb_key,
+                           const std::string& Hcc_key,
+                           const std::string& lightFile,
+                           const std::string& light_key)
+            : FatJetCorrProvider(fatjetFile, Hbb_key, Hcc_key) {
+            light_corrections_ = CorrectionSet::from_file(lightFile);
+            light_ = light_corrections_->at(light_key);
+        }
+
         float get_SF(const bool FatJet_isValid,
                      const float FatJet_pt,
                      const int FatJet_HadronFlavour,
@@ -77,9 +111,22 @@ namespace correction {
             return result;
         }
 
+        // light-flavour mistag SF of the jet: 1 for b and c jets, for invalid jets and without the light json
+        float get_light_SF(const bool FatJet_isValid,
+                           const float FatJet_pt,
+                           const int FatJet_HadronFlavour,
+                           const UncSource source,
+                           const UncScale scale) const {
+            if (!light_ || !FatJet_isValid || !isLight(FatJet_HadronFlavour))
+                return 1.f;
+            return safeEvaluate(light_, FatJet_pt, getLightScaleStr(source, scale));
+        }
+
       private:
         std::unique_ptr<CorrectionSet> corrections_;
         Correction::Ref Hbb_, Hcc_;
+        std::unique_ptr<CorrectionSet> light_corrections_;
+        Correction::Ref light_;
     };
 
 }  //namespace correction
