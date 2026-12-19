@@ -251,12 +251,72 @@ class InputBranches(unittest.TestCase):
         self.assertIn("Muon_mediumId", columns)
         self.assertIn("Muon_pt", columns)
         self.assertNotIn("Muon_looseId", columns)
-        self.assertTrue({"Muon_fsrPhotonIdx", "FsrPhoton_pt"} <= columns)
+        self.assertTrue(
+            {"Muon_pfRelIso04_all", "Muon_fsrPhotonIdx", "FsrPhoton_pt"} <= columns
+        )
         # The fsr flag is stage-keyed: at AnaTuple it is off here.
         at_anatuple = set(
             make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
         )
         self.assertNotIn("FsrPhoton_pt", at_anatuple)
+        self.assertNotIn("Muon_pfRelIso04_all", at_anatuple)
+
+    def test_muscare_hybrid_and_flat_flags(self):
+        # Every column MuonEnergyScale_corr.py reads beyond CreateRecoP4's Muon_{pt,eta,phi,mass,idx}
+        # and p4 branches is listed for hybrid + FSR.
+        with open(os.path.join(repo, "MuonEnergyScale_corr.py")) as f:
+            source = f.read()
+        body = source[source.index("    def _apply_fsr") :]
+        read = set()
+        for expr in re.findall(r'"""(.*?)"""', body, re.S):
+            read |= set(
+                re.findall(
+                    r"\b(?:Muon|FsrPhoton)_\w+\b"
+                    r"|\bisData\b|\bluminosityBlock\b|\bevent\b",
+                    expr,
+                )
+            )
+        # Exclude CreateRecoP4 standard columns / outputs and the Muon_p4_* branches it builds.
+        create_reco_p4 = {"Muon_pt", "Muon_eta", "Muon_phi", "Muon_mass", "Muon_idx"}
+        read = {
+            c
+            for c in read
+            if c not in create_reco_p4
+            and not c.startswith("Muon_p4_")
+            and not c.startswith("Muon_pfRelIso04_all_fsrCorr")
+        }
+        self.assertIn("Muon_bsConstrainedChi2", read)
+        self.assertIn("Muon_pfRelIso04_all", read)
+
+        params = copy.deepcopy(GLOBAL_PARAMS)
+        params["corrections"]["muScaRe"]["mu_pt_for_ScaReApplication"] = "hybrid"
+        params["corrections"]["muScaRe"]["apply_fsr_recovery"] = True
+        columns = set(
+            make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
+        )
+        self.assertEqual(read - columns, set())
+        self.assertIn("Muon_bsConstrainedChi2", columns)
+        self.assertIn("Muon_pfRelIso04_all", columns)
+
+        # Non-hybrid modes do not require Muon_bsConstrainedChi2.
+        for mode in ("nano", "bsConstrainedPt"):
+            with self.subTest(mode=mode):
+                p = copy.deepcopy(GLOBAL_PARAMS)
+                p["corrections"]["muScaRe"]["mu_pt_for_ScaReApplication"] = mode
+                cols = set(
+                    make_corrections(
+                        "AnaTuple", global_params=p
+                    ).kinematicInputBranches()
+                )
+                self.assertNotIn("Muon_bsConstrainedChi2", cols)
+
+        # Stage-keyed fsr_enabled takes precedence over flat apply_fsr_recovery.
+        params["corrections"]["muScaRe"]["fsr_enabled"] = {"AnaTuple": False}
+        cols_override = set(
+            make_corrections("AnaTuple", global_params=params).kinematicInputBranches()
+        )
+        self.assertNotIn("FsrPhoton_pt", cols_override)
+        self.assertNotIn("Muon_pfRelIso04_all", cols_override)
 
     def test_fatjet_mass(self):
         # Every column the C++ calls of fatjet_mass.py read is listed (MC only).
@@ -475,6 +535,67 @@ class Record(unittest.TestCase):
         self.assertEqual(
             Corrections.kinematicRecordKey(production)["JEC"],
             Corrections.kinematicRecordKey(here)["JEC"],
+        )
+
+    def test_muscare_flat_flags_and_hybrid_options(self):
+        # Flat apply_scare / apply_fsr_recovery resolve to the same canonical record key as
+        # equivalent stage-keyed scare_enabled / fsr_enabled, without leaking the flat keys.
+        flat_params = copy.deepcopy(GLOBAL_PARAMS)
+        flat_params["corrections"]["muScaRe"].update(
+            apply_scare=False, apply_fsr_recovery=True
+        )
+        stage_params = copy.deepcopy(GLOBAL_PARAMS)
+        stage_params["corrections"]["muScaRe"].update(
+            scare_enabled={"AnaTuple": False, "HistTuple": False},
+            fsr_enabled={"AnaTuple": True, "HistTuple": True},
+        )
+        flat_rec = self.stub_providers(
+            make_corrections("AnaTuple", global_params=flat_params)
+        ).kinematicRecord()
+        stage_rec = self.stub_providers(
+            make_corrections("HistTuple", global_params=downstream(stage_params))
+        ).kinematicRecord()
+        self.assertNotIn("apply_scare", flat_rec["muScaRe"]["options"])
+        self.assertNotIn("apply_fsr_recovery", flat_rec["muScaRe"]["options"])
+        self.assertFalse(flat_rec["muScaRe"]["options"]["scare_enabled"])
+        self.assertTrue(flat_rec["muScaRe"]["options"]["fsr_enabled"])
+        self.assertEqual(
+            Corrections.kinematicRecordKey(flat_rec),
+            Corrections.kinematicRecordKey(stage_rec),
+        )
+
+        # Stage-keyed dict wins over flat flags and leaves no stale flat key in the record.
+        both_params = copy.deepcopy(flat_params)
+        both_params["corrections"]["muScaRe"]["scare_enabled"] = {"AnaTuple": True}
+        both_rec = self.stub_providers(
+            make_corrections("AnaTuple", global_params=both_params)
+        ).kinematicRecord()
+        self.assertTrue(both_rec["muScaRe"]["options"]["scare_enabled"])
+        self.assertNotIn("apply_scare", both_rec["muScaRe"]["options"])
+
+        # Hybrid mode and FSR/BSC cut parameters enter the record key.
+        hybrid_params = copy.deepcopy(GLOBAL_PARAMS)
+        hybrid_params["corrections"]["muScaRe"].update(
+            mu_pt_for_ScaReApplication="hybrid",
+            bsConstrainedChi2_max=25.0,
+            fsr_min_pt=2.5,
+        )
+        base_rec = self.stub_providers(make_corrections("AnaTuple")).kinematicRecord()
+        hybrid_rec = self.stub_providers(
+            make_corrections("AnaTuple", global_params=hybrid_params)
+        ).kinematicRecord()
+        self.assertNotEqual(
+            Corrections.kinematicRecordKey(base_rec)["muScaRe"],
+            Corrections.kinematicRecordKey(hybrid_rec)["muScaRe"],
+        )
+        hybrid_changed = copy.deepcopy(hybrid_params)
+        hybrid_changed["corrections"]["muScaRe"]["bsConstrainedChi2_max"] = 30.0
+        hybrid_changed_rec = self.stub_providers(
+            make_corrections("AnaTuple", global_params=hybrid_changed)
+        ).kinematicRecord()
+        self.assertNotEqual(
+            Corrections.kinematicRecordKey(hybrid_rec)["muScaRe"],
+            Corrections.kinematicRecordKey(hybrid_changed_rec)["muScaRe"],
         )
 
     def test_met_type_differs(self):

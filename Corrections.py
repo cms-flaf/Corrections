@@ -710,6 +710,8 @@ class Corrections:
             }
             if name == "muScaRe":
                 apply_scare, apply_FSR, id_selection = self._muScaReOptions()
+                options.pop("apply_scare", None)
+                options.pop("apply_fsr_recovery", None)
                 options.update(
                     scare_enabled=apply_scare,
                     fsr_enabled=apply_FSR,
@@ -788,6 +790,7 @@ class Corrections:
                     ]
                 )
         if "muScaRe" in self.to_apply:
+            mu_scare_cfg = self.to_apply["muScaRe"]
             _, apply_FSR, id_selection = self._muScaReOptions()
             columns.update(
                 [
@@ -799,10 +802,13 @@ class Corrections:
                     "luminosityBlock",
                 ]
             )
+            if mu_scare_cfg.get("mu_pt_for_ScaReApplication", "nano") == "hybrid":
+                columns.add("Muon_bsConstrainedChi2")
             columns.update(re.findall(r"\bMuon_\w+", id_selection))
             if apply_FSR:
                 columns.update(
                     [
+                        "Muon_pfRelIso04_all",
                         "Muon_fsrPhotonIdx",
                         "FsrPhoton_pt",
                         "FsrPhoton_eta",
