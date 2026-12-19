@@ -1,0 +1,822 @@
+{
+ "schema_version": 2,
+ "description": "HHbbww Run3 AK8 H->bb tagger SF for light-flavour jets (HH_bbWW#264), pT bins pt200to300, pt300to350, pt350to425, pt425toInf",
+ "corrections": [
+  {
+   "name": "HHbbww_2022_preEE_SF_light",
+   "description": "AK8 particleNetWithMass_HbbvsQCD > 0.92 light-flavour SF | 2022_preEE | placeholder 1 +- 100% per pT bin",
+   "version": 1,
+   "inputs": [
+    {
+     "name": "pt",
+     "type": "real",
+     "description": "AK8 jet pT [GeV]"
+    },
+    {
+     "name": "systematic",
+     "type": "string",
+     "description": "nominal, up_<bin>, down_<bin>"
+    }
+   ],
+   "output": {
+    "name": "sf",
+    "type": "real",
+    "description": "scale factor"
+   },
+   "data": {
+    "nodetype": "binning",
+    "input": "pt",
+    "edges": [
+     200.0,
+     300.0,
+     350.0,
+     425.0,
+     20000.0
+    ],
+    "content": [
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 0.0
+       }
+      ]
+     }
+    ],
+    "flow": "clamp"
+   }
+  },
+  {
+   "name": "HHbbww_2022_postEE_SF_light",
+   "description": "AK8 particleNetWithMass_HbbvsQCD > 0.92 light-flavour SF | 2022_postEE | placeholder 1 +- 100% per pT bin",
+   "version": 1,
+   "inputs": [
+    {
+     "name": "pt",
+     "type": "real",
+     "description": "AK8 jet pT [GeV]"
+    },
+    {
+     "name": "systematic",
+     "type": "string",
+     "description": "nominal, up_<bin>, down_<bin>"
+    }
+   ],
+   "output": {
+    "name": "sf",
+    "type": "real",
+    "description": "scale factor"
+   },
+   "data": {
+    "nodetype": "binning",
+    "input": "pt",
+    "edges": [
+     200.0,
+     300.0,
+     350.0,
+     425.0,
+     20000.0
+    ],
+    "content": [
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 0.0
+       }
+      ]
+     }
+    ],
+    "flow": "clamp"
+   }
+  },
+  {
+   "name": "HHbbww_2023_preBPix_SF_light",
+   "description": "AK8 particleNetWithMass_HbbvsQCD > 0.92 light-flavour SF | 2023_preBPix | placeholder 1 +- 100% per pT bin",
+   "version": 1,
+   "inputs": [
+    {
+     "name": "pt",
+     "type": "real",
+     "description": "AK8 jet pT [GeV]"
+    },
+    {
+     "name": "systematic",
+     "type": "string",
+     "description": "nominal, up_<bin>, down_<bin>"
+    }
+   ],
+   "output": {
+    "name": "sf",
+    "type": "real",
+    "description": "scale factor"
+   },
+   "data": {
+    "nodetype": "binning",
+    "input": "pt",
+    "edges": [
+     200.0,
+     300.0,
+     350.0,
+     425.0,
+     20000.0
+    ],
+    "content": [
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 0.0
+       }
+      ]
+     }
+    ],
+    "flow": "clamp"
+   }
+  },
+  {
+   "name": "HHbbww_2023_postBPix_SF_light",
+   "description": "AK8 particleNetWithMass_HbbvsQCD > 0.92 light-flavour SF | 2023_postBPix | placeholder 1 +- 100% per pT bin",
+   "version": 1,
+   "inputs": [
+    {
+     "name": "pt",
+     "type": "real",
+     "description": "AK8 jet pT [GeV]"
+    },
+    {
+     "name": "systematic",
+     "type": "string",
+     "description": "nominal, up_<bin>, down_<bin>"
+    }
+   ],
+   "output": {
+    "name": "sf",
+    "type": "real",
+    "description": "scale factor"
+   },
+   "data": {
+    "nodetype": "binning",
+    "input": "pt",
+    "edges": [
+     200.0,
+     300.0,
+     350.0,
+     425.0,
+     20000.0
+    ],
+    "content": [
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 0.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 1.0
+       }
+      ]
+     },
+     {
+      "nodetype": "category",
+      "input": "systematic",
+      "content": [
+       {
+        "key": "nominal",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt200to300",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt300to350",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "down_pt350to425",
+        "value": 1.0
+       },
+       {
+        "key": "up_pt425toInf",
+        "value": 2.0
+       },
+       {
+        "key": "down_pt425toInf",
+        "value": 0.0
+       }
+      ]
+     }
+    ],
+    "flow": "clamp"
+   }
+  }
+ ]
+}

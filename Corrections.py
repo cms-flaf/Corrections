@@ -478,6 +478,7 @@ class Corrections:
                 ana=self.to_apply.get("fatjet", {}).get("ana", ""),
                 tagger=self.to_apply.get("fatjet", {}).get("tagger", ""),
                 fatjetName=self.to_apply.get("fatjet", {}).get("fatJetName", ""),
+                light_mistag=self.to_apply.get("fatjet", {}).get("light_mistag", False),
                 isData=self.isData,
             )
         return self.fatjet_
@@ -526,8 +527,14 @@ class Corrections:
 
     def _muScaReOptions(self):
         params = self.to_apply["muScaRe"]
-        apply_scare = params.get("scare_enabled", {}).get(self.stage, True)
-        apply_FSR = params.get("fsr_enabled", {}).get(self.stage, False)
+        if "scare_enabled" in params:
+            apply_scare = params["scare_enabled"].get(self.stage, True)
+        else:
+            apply_scare = params.get("apply_scare", True)
+        if "fsr_enabled" in params:
+            apply_FSR = params["fsr_enabled"].get(self.stage, False)
+        else:
+            apply_FSR = params.get("apply_fsr_recovery", False)
         id_selection = params.get("id_selection", "Muon_looseId")
         return apply_scare, apply_FSR, id_selection
 
@@ -536,19 +543,22 @@ class Corrections:
         if self.muScaRe_ is None:
             from .MuonEnergyScale_corr import MuonEnergyScaleProducer
 
+            mu_scare_cfg = self.to_apply["muScaRe"]
             apply_scare, apply_FSR, id_selection = self._muScaReOptions()
             # false (default): one combined ScaRe source; true: MuScale and MuRes
-            split_scale_resolution = self.to_apply["muScaRe"].get(
-                "split_scale_resolution", False
-            )
+            split_scale_resolution = mu_scare_cfg.get("split_scale_resolution", False)
             self.muScaRe_ = MuonEnergyScaleProducer(
                 campaign_names[self.era],
                 self.isData,
-                self.to_apply["muScaRe"].get("mu_pt_for_ScaReApplication", "nano"),
+                mu_scare_cfg.get("mu_pt_for_ScaReApplication", "nano"),
                 apply_scare=apply_scare,
                 apply_fsr_recovery=apply_FSR,
                 id_selection=id_selection,
                 split_scale_resolution=split_scale_resolution,
+                fsr_min_pt=mu_scare_cfg.get("fsr_min_pt", 2.0),
+                fsr_max_dR=mu_scare_cfg.get("fsr_max_dR", 0.4),
+                fsr_max_relIso03=mu_scare_cfg.get("fsr_max_relIso03", 1.8),
+                bsConstrainedChi2_max=mu_scare_cfg.get("bsConstrainedChi2_max", 30.0),
             )
         return self.muScaRe_
 

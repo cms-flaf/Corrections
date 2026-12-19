@@ -37,6 +37,9 @@ class TrigCorrProducer:
     MuTRG_jsonPath = os.path.join(
         os.environ["ANALYSIS_PATH"], "Corrections/data/TRG/{}/MuHlt_abseta_pt_wEff.json"
     )
+    MuTRG_SF_jsonPath = (
+        "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/{}/latest/muon_Z.json.gz"
+    )
     TauTRG_jsonPath = (
         "/cvmfs/cms-griddata.cern.ch/cat/metadata/TAU/{}/latest/tau.json.gz"
         # + taujsonfileversion
@@ -109,6 +112,12 @@ class TrigCorrProducer:
             os.environ["ANALYSIS_PATH"],
             TrigCorrProducer.MuTRG_jsonPath.format(tau_filename_dict[campaign]),
         )
+        jsonFile_MuSF = os.path.join(
+            os.environ["ANALYSIS_PATH"],
+            TrigCorrProducer.MuTRG_SF_jsonPath.format(
+                pog_folder_names["MUO"][campaign]
+            ),
+        )
         jsonFile_TauJet = os.path.join(
             os.environ["ANALYSIS_PATH"],
             TrigCorrProducer.TaujetTRG_jsonPath.format(tau_filename_dict[campaign]),
@@ -168,18 +177,25 @@ class TrigCorrProducer:
         mutau_trg_key_mc, mutau_trg_key_data = None, None
         tau_trg_key = None
         jet_trg_key = None
+        self.mu_trg_sf_wps = None
         if "singleMu" in self.trigger_dict.keys():
-            mu_trg_key_mc = self._json_trg_key(
+            key_tmpl = self._json_trg_key(
                 self.trigger_dict["singleMu"]["legs"][0], campaign
-            ).format(
-                MuIDWP=config.get("muonID_WP_for_triggerSF", "Medium"), DataMC="MC"
             )
-            mu_trg_key_data = self._json_trg_key(
-                self.trigger_dict["singleMu"]["legs"][0], campaign
-            ).format(
-                MuIDWP=config.get("muonID_WP_for_triggerSF", "Medium"),
-                DataMC="DATA",
-            )
+            wp_cfg = config.get("muonID_WP_for_triggerSF", "Medium")
+            if isinstance(wp_cfg, (list, tuple)):
+                if len(wp_cfg) == 0:
+                    raise ValueError(
+                        "muonID_WP_for_triggerSF list must contain at least one working point."
+                    )
+                self.mu_trg_sf_wps = [
+                    (wp, key_tmpl.format(MuIDWP=wp, DataMC="MC")) for wp in wp_cfg
+                ]
+                primary_wp = wp_cfg[0]
+            else:
+                primary_wp = wp_cfg
+            mu_trg_key_mc = key_tmpl.format(MuIDWP=primary_wp, DataMC="MC")
+            mu_trg_key_data = key_tmpl.format(MuIDWP=primary_wp, DataMC="DATA")
         if "singleEle" in self.trigger_dict.keys():
             ele_trg_key_mc = self._json_trg_key(
                 self.trigger_dict["singleEle"]["legs"][0], campaign
@@ -221,6 +237,7 @@ class TrigCorrProducer:
             str(tau_trg_key),
             str(jet_trg_key),
             campaign,
+            jsonFile_MuSF,
         )
         print("TrigCorrProducer initialized")
 
@@ -269,9 +286,6 @@ class TrigCorrProducer:
                         if not isCentral and scale != central:
                             continue
                         syst_name = getSystName(source, scale)
-                        suffix = f"{trg_name}_{syst_name}"
-                        branch_name = f"weight_{leg_name}_TrgSF_{suffix}"
-                        branch_central = f"weight_{leg_name}_TrgSF_{trg_name}_{getSystName(central,central)}"
                         # the trigCorr dictionary below is due to different analysis having different trigger names for muon and electron.
                         trigCorr_dict = {
                             "singleIsoMu": "singleIsoMu",
@@ -281,8 +295,38 @@ class TrigCorrProducer:
                             "singleEle": "singleEleWpTight",
                         }
                         leg_p4 = f"{leg_name}_p4"
-                        if "pt" in extraFormat.keys():
+                        if "pt" in extraFormat.keys() and extraFormat["pt"] not in (
+                            "",
+                            "pt",
+                        ):
                             leg_p4 += f"""_{extraFormat["pt"]}"""
+                        if trg_name == "singleMu" and self.mu_trg_sf_wps is not None:
+                            clamp_str = "false" if isCentral else "true"
+                            for wp, corr_key in self.mu_trg_sf_wps:
+                                suffix = f"{trg_name}_{wp}_{syst_name}"
+                                branch_name = f"weight_{leg_name}_TrgSF_{suffix}"
+                                branch_central = f"weight_{leg_name}_TrgSF_{trg_name}_{wp}_{getSystName(central, central)}"
+                                df = df.Define(
+                                    f"{branch_name}_double",
+                                    f"""{applyTrgBranch_name} ? {self.provider.ref}->getSF_singleIsoMu_key(
+                                            {leg_p4}, "{corr_key}", ::correction::UncScale::{scale}, {clamp_str} ) : 1.f""",
+                                )
+                                if scale != central:
+                                    df = df.Define(
+                                        f"{branch_name}_rel",
+                                        f"static_cast<float>({branch_name}_double/{branch_central})",
+                                    )
+                                    branch_name += "_rel"
+                                else:
+                                    df = df.Define(
+                                        f"{branch_name}",
+                                        f"static_cast<float>({branch_name}_double)",
+                                    )
+                                SF_branches.append(f"{branch_name}")
+                            continue
+                        suffix = f"{trg_name}_{syst_name}"
+                        branch_name = f"weight_{leg_name}_TrgSF_{suffix}"
+                        branch_central = f"weight_{leg_name}_TrgSF_{trg_name}_{getSystName(central,central)}"
                         # for tau trigger sf, selecting SF for the time being as a corrtype, rather than eff_data/eff_mc
                         if trg_name == "ditau":
                             df = df.Define(
