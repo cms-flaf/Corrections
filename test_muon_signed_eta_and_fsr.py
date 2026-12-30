@@ -370,6 +370,263 @@ class TestMuonAndJetSyncFixes(unittest.TestCase):
             self.assertIn(f"Muon_p4_preFSR_{s}", cols)
             self.assertIn(f"Muon_pfRelIso04_all_fsrCorr_{s}", cols)
 
+    def test_ungated_trigger_eff_official_muon_z_and_legacy(self):
+        import correctionlib
+
+        # 1. Official muon_Z.json.gz (2024 multi-WP, 2025 Summer24-MCeff, 2022EE single-WP):
+        #    eff branches must be evaluated from offline acceptance only (NOT HLT/HasMatching)
+        #    and return 0.f outside offline acceptance.
+        key_tmpl = "NUM_IsoMu24_DEN_CutBasedId{MuIDWP}_and_PFIso{MuIDWP}"
+        trig_dict_official = {
+            "singleMu": {
+                "legs": [
+                    {
+                        "offline_obj": {
+                            "type": "Muon",
+                            "cut": "{obj}_legType == Leg::mu && {obj}_{pt} > 26",
+                        },
+                        "jsonTRGcorrection_key": {
+                            "2022_Summer22EE": key_tmpl,
+                            "2024_Summer24": key_tmpl,
+                            "2025_Summer24": key_tmpl,
+                        },
+                        "jsonTRGcorrection_elepath": "placeholder",
+                    }
+                ]
+            }
+        }
+        p24 = f"/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/{pog_folder_names['MUO']['2024_Summer24']}/latest/muon_Z.json.gz"
+        p25 = f"/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/{pog_folder_names['MUO']['2025_Summer24']}/latest/muon_Z.json.gz"
+        c24 = correctionlib.CorrectionSet.from_file(p24)
+        c25 = correctionlib.CorrectionSet.from_file(p25)
+
+        for camp, wps in (
+            ("2022_Summer22EE", "Medium"),
+            ("2024_Summer24", ["Medium", "Tight"]),
+            ("2025_Summer24", ["Medium", "Tight"]),
+        ):
+            trg = TrigCorrProducer(
+                camp,
+                {
+                    "muonID_WP_for_triggerSF": wps,
+                    "triggers": {"muMu": ["singleMu"]},
+                },
+                trig_dict_official,
+            )
+            # Adversarial: HLT_singleMu=false and HasMatching=false on all legs,
+            # mu1 (pt=35, eta=-1.4) in acceptance (also the 2025 missing-systdown bin!),
+            # mu2 (pt=20, eta=0.5) below threshold -> MUST get 0.f.
+            df = ROOT.RDataFrame(1)
+            df = df.Define("HLT_singleMu", "false")
+            df = df.Define("mu1_HasMatching_singleMu", "false")
+            df = df.Define("mu2_HasMatching_singleMu", "false")
+            df = df.Define("mu1_legType", "Leg::mu")
+            df = df.Define("mu2_legType", "Leg::mu")
+            df = df.Define("mu1_pt", "35.f")
+            df = df.Define("mu2_pt", "20.f")
+            df = df.Define(
+                "mu1_p4",
+                "ROOT::Math::LorentzVector<ROOT::Math::PtEtaPhiM4D<double>>(35.0, -1.4, 0.2, 0.10566)",
+            )
+            df = df.Define(
+                "mu2_p4",
+                "ROOT::Math::LorentzVector<ROOT::Math::PtEtaPhiM4D<double>>(20.0, 0.5, -0.3, 0.10566)",
+            )
+            df_c, branches_c = trg.getEff(
+                df,
+                ["singleMu"],
+                ["mu1", "mu2"],
+                trig_dict_official,
+                isCentral=True,
+                return_variations=True,
+                extraFormat={"pt": "pt"},
+            )
+            wp_tag = "_Medium" if isinstance(wps, list) else ""
+            d1_c = float(
+                df_c.Take["float"](
+                    f"eff_data_mu1_singleMu{wp_tag}_triggerleg_mu_Central"
+                ).GetValue()[0]
+            )
+            d1_u = float(
+                df_c.Take["float"](
+                    f"eff_data_mu1_singleMu{wp_tag}_triggerleg_mu_Up"
+                ).GetValue()[0]
+            )
+            d1_d = float(
+                df_c.Take["float"](
+                    f"eff_data_mu1_singleMu{wp_tag}_triggerleg_mu_Down"
+                ).GetValue()[0]
+            )
+            m1_c = float(
+                df_c.Take["float"](
+                    f"eff_mc_mu1_singleMu{wp_tag}_triggerleg_mu_Central"
+                ).GetValue()[0]
+            )
+            d2_c = float(
+                df_c.Take["float"](
+                    f"eff_data_mu2_singleMu{wp_tag}_triggerleg_mu_Central"
+                ).GetValue()[0]
+            )
+            m2_c = float(
+                df_c.Take["float"](
+                    f"eff_mc_mu2_singleMu{wp_tag}_triggerleg_mu_Central"
+                ).GetValue()[0]
+            )
+            self.assertEqual(d2_c, 0.0, camp)
+            self.assertEqual(m2_c, 0.0, camp)
+            self.assertGreater(d1_c, 0.5, camp)
+            self.assertGreater(m1_c, 0.5, camp)
+            med_key = "NUM_IsoMu24_DEN_CutBasedIdMedium_and_PFIsoMedium"
+            if camp == "2024_Summer24":
+                self.assertAlmostEqual(
+                    d1_c,
+                    float(c24[med_key].evaluate(-1.4, 35.0, "nominal_DATAeff")),
+                    places=6,
+                )
+                self.assertAlmostEqual(
+                    m1_c,
+                    float(c24[med_key].evaluate(-1.4, 35.0, "nominal_MCeff")),
+                    places=6,
+                )
+                self.assertAlmostEqual(
+                    d1_c / m1_c,
+                    float(c24[med_key].evaluate(-1.4, 35.0, "nominal")),
+                    places=5,
+                )
+                syst = float(c24[med_key].evaluate(-1.4, 35.0, "syst"))
+                self.assertAlmostEqual(d1_u / m1_c, d1_c / m1_c + syst, places=5)
+                self.assertAlmostEqual(d1_d / m1_c, d1_c / m1_c - syst, places=5)
+            elif camp == "2025_Summer24":
+                mc24 = float(c24[med_key].evaluate(-1.4, 35.0, "nominal_MCeff"))
+                sf25 = float(c25[med_key].evaluate(-1.4, 35.0, "nominal"))
+                syst25 = float(c25[med_key].evaluate(-1.4, 35.0, "syst"))
+                self.assertAlmostEqual(m1_c, mc24, places=6)
+                self.assertAlmostEqual(d1_c, sf25 * mc24, places=6)
+                self.assertAlmostEqual(d1_u / m1_c, sf25 + syst25, places=5)
+                self.assertAlmostEqual(d1_d / m1_c, sf25 - syst25, places=5)
+
+            # Non-central shifted tree: clamps boundary eta and emits Central only
+            df_s = ROOT.RDataFrame(1)
+            df_s = df_s.Define("mu1_legType", "Leg::mu")
+            df_s = df_s.Define("mu1_pt", "35.f")
+            df_s = df_s.Define(
+                "mu1_p4",
+                "ROOT::Math::LorentzVector<ROOT::Math::PtEtaPhiM4D<double>>(35.0, 2.4005, 0.2, 0.10566)",
+            )
+            df_s_out, branches_s = trg.getEff(
+                df_s,
+                ["singleMu"],
+                ["mu1"],
+                trig_dict_official,
+                isCentral=False,
+                return_variations=False,
+                extraFormat={"pt": "pt"},
+            )
+            self.assertFalse(
+                any(b.endswith("_Up") or b.endswith("_Down") for b in branches_s)
+            )
+            val_s = float(
+                df_s_out.Take["float"](
+                    f"eff_data_mu1_singleMu{wp_tag}_triggerleg_mu_Central"
+                ).GetValue()[0]
+            )
+            self.assertTrue(0.5 < val_s < 1.0, camp)
+
+        # 2. Legacy HH_bbtautau wEff + electronHlt path: ungated by HLT/HasMatching, 0.f outside acceptance
+        trig_dict_bbtautau = {
+            "singleMu": {
+                "legs": [
+                    {
+                        "offline_obj": {
+                            "type": "Muon",
+                            "cut": "{obj}_legType == Leg::mu && {obj}_pt > 26",
+                        },
+                        "jsonTRGcorrection_key": {
+                            "2022_Summer22EE": "NUM_IsoMu24_DEN_CutBasedId{MuIDWP}_and_PFIso{MuIDWP}_{DataMC}eff"
+                        },
+                        "jsonTRGcorrection_elepath": "placeholder",
+                    }
+                ]
+            },
+            "singleEle": {
+                "legs": [
+                    {
+                        "offline_obj": {
+                            "type": "Electron",
+                            "cut": "{obj}_legType == Leg::e && {obj}_pt > 32",
+                        },
+                        "jsonTRGcorrection_key": {
+                            "2022_Summer22EE": "Electron-HLT-{}Eff"
+                        },
+                        "jsonTRGcorrection_elepath": "HLT_SF_Ele30_TightID",
+                    }
+                ]
+            },
+        }
+        trg_bb = TrigCorrProducer(
+            "2022_Summer22EE",
+            {
+                "muonID_WP_for_triggerSF": "Tight",
+                "triggers": {"muMu": ["singleMu"], "eE": ["singleEle"]},
+            },
+            trig_dict_bbtautau,
+        )
+        df_bb = ROOT.RDataFrame(1)
+        df_bb = df_bb.Define("tau1_legType", "static_cast<int>(Leg::mu)")
+        df_bb = df_bb.Define("tau2_legType", "static_cast<int>(Leg::e)")
+        df_bb = df_bb.Define("tau1_pt", "40.f")
+        df_bb = df_bb.Define("tau2_pt", "35.f")
+        df_bb = df_bb.Define(
+            "tau1_p4",
+            "ROOT::Math::LorentzVector<ROOT::Math::PtEtaPhiM4D<double>>(40.0, 0.5, 0.1, 0.10566)",
+        )
+        df_bb = df_bb.Define(
+            "tau2_p4",
+            "ROOT::Math::LorentzVector<ROOT::Math::PtEtaPhiM4D<double>>(35.0, 0.5, -0.1, 0.000511)",
+        )
+        # Note: NO HLT_singleMu / HasMatching columns defined at all -> proves ungated evaluation!
+        df_bb, _ = trg_bb.getEff(
+            df_bb,
+            ["singleMu", "singleEle"],
+            ["tau1", "tau2"],
+            trig_dict_bbtautau,
+            isCentral=True,
+        )
+        mu1_d = float(
+            df_bb.Take["float"](
+                "eff_data_tau1_singleMu_triggerleg_mu_Central"
+            ).GetValue()[0]
+        )
+        mu1_m = float(
+            df_bb.Take["float"](
+                "eff_mc_tau1_singleMu_triggerleg_mu_Central"
+            ).GetValue()[0]
+        )
+        mu2_d = float(
+            df_bb.Take["float"](
+                "eff_data_tau2_singleMu_triggerleg_mu_Central"
+            ).GetValue()[0]
+        )
+        el1_d = float(
+            df_bb.Take["float"](
+                "eff_data_tau1_singleEle_triggerleg_e_Central"
+            ).GetValue()[0]
+        )
+        el2_d = float(
+            df_bb.Take["float"](
+                "eff_data_tau2_singleEle_triggerleg_e_Central"
+            ).GetValue()[0]
+        )
+        el2_m = float(
+            df_bb.Take["float"](
+                "eff_mc_tau2_singleEle_triggerleg_e_Central"
+            ).GetValue()[0]
+        )
+        self.assertTrue(0.5 < mu1_d < 1.0 and 0.5 < mu1_m < 1.0)
+        self.assertEqual(mu2_d, 0.0)
+        self.assertEqual(el1_d, 0.0)
+        self.assertTrue(0.5 < el2_d < 1.0 and 0.5 < el2_m < 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

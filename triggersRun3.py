@@ -118,6 +118,18 @@ class TrigCorrProducer:
                 pog_folder_names["MUO"][campaign]
             ),
         )
+        # 2025Prompt muon_Z.json.gz omits *_DATAeff/*_MCeff but shares Summer24 MC and the
+        # identical (eta, pt) bin grid with 2024_Summer24.
+        jsonFile_MuMCeff = (
+            os.path.join(
+                os.environ["ANALYSIS_PATH"],
+                TrigCorrProducer.MuTRG_SF_jsonPath.format(
+                    pog_folder_names["MUO"]["2024_Summer24"]
+                ),
+            )
+            if campaign in ("2025_Summer24", "2026_Summer24")
+            else ""
+        )
         jsonFile_TauJet = os.path.join(
             os.environ["ANALYSIS_PATH"],
             TrigCorrProducer.TaujetTRG_jsonPath.format(tau_filename_dict[campaign]),
@@ -219,6 +231,10 @@ class TrigCorrProducer:
                 self.trigger_dict["ditaujet"]["legs"][1], campaign
             )
 
+        self.mu_trg_key_mc = mu_trg_key_mc
+        self.mu_uses_sf_file = bool(
+            mu_trg_key_mc is not None and not str(mu_trg_key_mc).endswith("eff")
+        )
         self.provider = CppProvider(
             "correction::TrigCorrProvider",
             jsonFile_Mu,
@@ -238,6 +254,7 @@ class TrigCorrProducer:
             str(jet_trg_key),
             campaign,
             jsonFile_MuSF,
+            jsonFile_MuMCeff if self.mu_uses_sf_file else "",
         )
         print("TrigCorrProducer initialized")
 
@@ -365,9 +382,18 @@ class TrigCorrProducer:
                         SF_branches.append(f"{branch_name}")
         return df, SF_branches
 
-    def getEff(self, df, trigger_names, offline_legs, trigger_dict):
-        ch_trg = self.config.get("triggers", [])
-        tauwps = self.config.get("deepTauWPs", [])
+    def getEff(
+        self,
+        df,
+        trigger_names,
+        offline_legs,
+        trigger_dict,
+        isCentral=True,
+        return_variations=True,
+        extraFormat={},
+    ):
+        ch_trg = self.config.get("triggers", {})
+        tauwps = self.config.get("deepTauWPs", {})
         VSjetWP = {}
         for ch in ch_trg:
             for trg in ch_trg[ch]:
@@ -396,23 +422,61 @@ class TrigCorrProducer:
                     else None
                 )
                 legtype_value = match.group(1) if match else None
-                # legtype_query = legtype_query.group(0) if legtype_query else ""
-                # legtype_query = re.sub(r"(Leg::\w+)", r"static_cast<int>(\1)", legtype_query)
                 for leg_idx, leg_name in enumerate(offline_legs):
                     applyTrgBranch_name = (
                         f"{trg_name}_{leg_name}_triggerleg{trg_leg_idx+1}_ApplyTrgSF"
                     )
-                    # query = legtype_query.format(obj=leg_name)
-                    query = trg_leg["offline_obj"]["cut"].format(obj=leg_name)
-                    query += (
-                        f""" && HLT_{trg_name} && {leg_name}_HasMatching_{trg_name}"""
+                    # Evaluate per-leg trigger efficiencies from offline acceptance only
+                    # (never gated on HLT_<path> or <leg>_HasMatching_<path>) so OR-trigger
+                    # combinations remain unbiased; legs outside offline acceptance have eff = 0.
+                    query = trg_leg["offline_obj"]["cut"].format(
+                        obj=leg_name, **extraFormat
                     )
+                    leg_type_col = f"{leg_name}_legType"
+                    if leg_type_col in query:
+                        query = query.replace(
+                            leg_type_col, getLegTypeString(df, leg_type_col)
+                        )
                     df = df.Define(applyTrgBranch_name, f"""{query}""")
+                    leg_p4 = f"{leg_name}_p4"
+                    if "pt" in extraFormat and extraFormat["pt"] not in ("", "pt"):
+                        leg_p4 += f"_{extraFormat['pt']}"
+                    if trg_name in ("singleMu", "singleIsoMu") and self.mu_uses_sf_file:
+                        clamp_str = "false" if isCentral else "true"
+                        wp_entries = (
+                            [
+                                (f"_{wp}", corr_key)
+                                for wp, corr_key in self.mu_trg_sf_wps
+                            ]
+                            if self.mu_trg_sf_wps is not None
+                            else [("", self.mu_trg_key_mc)]
+                        )
+                        scales = (
+                            getScales(None)
+                            if (isCentral and return_variations)
+                            else [central]
+                        )
+                        for wp_tag, corr_key in wp_entries:
+                            for scale in scales:
+                                for mc_or_data in ["data", "mc"]:
+                                    if mc_or_data == "mc" and scale != central:
+                                        continue
+                                    eff = f"eff_{mc_or_data}_{leg_name}_{trg_name}{wp_tag}_triggerleg_{legtype_value}_{scale}"
+                                    df = df.Define(
+                                        eff,
+                                        f"""{applyTrgBranch_name} ? {self.provider.ref}->getEff_singleIsoMu_key({leg_p4}, "{corr_key}", ::correction::UncScale::{scale}, "{mc_or_data}", {clamp_str}) : 0.f""",
+                                    )
+                                    SF_branches.append(eff)
+                        continue
                     for scale in getScales(None):
                         for mc_or_data in ["data", "mc"]:
                             eff = f"eff_{mc_or_data}_{leg_name}_{trg_name}_triggerleg_{legtype_value}_{scale}"
-                            func_name = "getEff_" + trg_name
-                            # if len(trigger_legs)>1: func_name += f"_leg{trg_leg_idx+1}"
+                            func_trg = (
+                                "singleEle"
+                                if trg_name == "singleEleWpTight"
+                                else trg_name
+                            )
+                            func_name = "getEff_" + func_trg
                             if len(trigger_legs) > 1 and legtype_value != None:
                                 func_name += f"_leg_{legtype_value}"
                             if legtype_value == "e":
@@ -423,10 +487,20 @@ class TrigCorrProducer:
                                 )
                             else:
                                 trg_year = self.year
-                            args = f""" {leg_name}_p4, {leg_name}_decayMode, "{trg_year}", "{trg_name}", "{electron_input}", "{VSjetWP[trg_name]}", ::correction::TrigCorrProvider::UncSource::{central}, ::correction::UncScale::{scale}, "{mc_or_data}" """
+                            decay_mode_arg = (
+                                "0"
+                                if func_name in ("getEff_singleEle", "getEff_singleMu")
+                                else f"{leg_name}_decayMode"
+                            )
+                            clamp_arg = (
+                                f", {'false' if isCentral else 'true'}"
+                                if func_name == "getEff_singleMu"
+                                else ""
+                            )
+                            args = f""" {leg_p4}, {decay_mode_arg}, "{trg_year}", "{trg_name}", "{electron_input}", "{VSjetWP[trg_name]}", ::correction::TrigCorrProvider::UncSource::{central}, ::correction::UncScale::{scale}, "{mc_or_data}"{clamp_arg} """
                             df = df.Define(
                                 eff,
-                                f"""{applyTrgBranch_name} ? {self.provider.ref}->{func_name}({args})  : 1.f """,
+                                f"""{applyTrgBranch_name} ? {self.provider.ref}->{func_name}({args}) : 0.f """,
                             )
                             SF_branches.append(eff)
         return df, SF_branches

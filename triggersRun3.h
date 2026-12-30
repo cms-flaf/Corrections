@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "correction.h"
 #include "corrections.h"
 
@@ -102,10 +104,13 @@ namespace correction {
                          const std::string& tau_trg_key,
                          const std::string& jet_trg_key,
                          const std::string& campaign,
-                         const std::string& muon_trg_sf_file = "")
+                         const std::string& muon_trg_sf_file = "",
+                         const std::string& muon_trg_mceff_file = "")
             :  // TrigCorrProvider(const std::string& muon_trg_file, const std::string& ele_trg_file, const std::string& muon_trg_key, const std::string& ele_trg_key, const std::string& era) :
               mutrgcorrections_(CorrectionSet::from_file(muon_trg_file)),
               mutrg_sf_corrections_(muon_trg_sf_file.empty() ? nullptr : CorrectionSet::from_file(muon_trg_sf_file)),
+              mutrg_mceff_corrections_(muon_trg_mceff_file.empty() ? nullptr
+                                                                   : CorrectionSet::from_file(muon_trg_mceff_file)),
               etrgcorrections_(CorrectionSet::from_file(ele_trg_file)),
               tautrgcorrections_(CorrectionSet::from_file(tau_trg_file)),
               ditauJet_trgcorrections_(CorrectionSet::from_file(ditauJet_trg_file)),
@@ -114,13 +119,18 @@ namespace correction {
             if (campaign == "2022_Summer22" || campaign == "2022_Summer22EE" || campaign == "2023_Summer23" ||
                 campaign == "2023_Summer23BPix" || campaign == "2024_Summer24" || campaign == "2025_Summer24" ||
                 campaign == "2025_Winter25" || campaign == "2026_Summer24") {
-                // SF mode (bbWW, H_mumu) uses the official MUO muon_Z.json.gz (signed eta, per-era);
-                // efficiency mode (bbtautau, *_MCeff/*_DATAeff keys) uses the local wEff JSON.
+                // Official MUO muon_Z.json.gz (signed eta, per-era) is used whenever the key is not a
+                // legacy *_MCeff/*_DATAeff entry from the local wEff JSON.
                 const bool is_mu_eff_key =
                     muon_trg_key_mc.size() >= 3 && muon_trg_key_mc.compare(muon_trg_key_mc.size() - 3, 3, "eff") == 0;
+                mu_uses_sf_file_ = !is_mu_eff_key && static_cast<bool>(mutrg_sf_corrections_);
                 if (muon_trg_key_mc != "None") {
-                    if (!is_mu_eff_key && mutrg_sf_corrections_) {
+                    if (mu_uses_sf_file_) {
                         muTrgCorrections["Central"] = mutrg_sf_corrections_->at(muon_trg_key_mc);
+                        muTrgCorrections_Data["Central"] = mutrg_sf_corrections_->at(muon_trg_key_mc);
+                        muTrgCorrections_Mc["Central"] = mutrg_mceff_corrections_
+                                                             ? mutrg_mceff_corrections_->at(muon_trg_key_mc)
+                                                             : mutrg_sf_corrections_->at(muon_trg_key_mc);
                     } else {
                         muTrgCorrections["Central"] = mutrgcorrections_->at(muon_trg_key_mc);
                         muTrgCorrections_Mc["Central"] = mutrgcorrections_->at(muon_trg_key_mc);
@@ -129,7 +139,7 @@ namespace correction {
                 if (ele_trg_key_mc != "None")
                     eleTrgCorrections["Central"] = etrgcorrections_->at(ele_trg_key_mc);
 
-                if (muon_trg_key_data != "None" && (is_mu_eff_key || !mutrg_sf_corrections_))
+                if (muon_trg_key_data != "None" && !mu_uses_sf_file_)
                     muTrgCorrections_Data["Central"] = mutrgcorrections_->at(muon_trg_key_data);
                 if (tau_trg_key != "None")
                     tauTrgCorrections["Central"] = tautrgcorrections_->at(tau_trg_key);
@@ -198,6 +208,39 @@ namespace correction {
             return eff;
         }
 
+        static float evalMuTrgEff(const Correction::Ref& corr,
+                                  const Correction::Ref* mceff_corr,
+                                  const LorentzVectorM& part_p4,
+                                  UncScale scale,
+                                  const std::string& datatype,
+                                  bool clamp_inputs) {
+            const bool use_abseta = !corr->inputs().empty() && corr->inputs()[0].name() == "abseta";
+            double eta_val = use_abseta ? std::abs(part_p4.Eta()) : static_cast<double>(part_p4.Eta());
+            double pt = part_p4.Pt();
+            if (clamp_inputs) {
+                eta_val = use_abseta ? clampToRange(eta_val, 0., 2.4) : clampToRange(eta_val, -2.4, 2.4);
+                pt = clampToRange(pt, 26., std::numeric_limits<double>::infinity());
+            }
+            if (use_abseta) {
+                return corr->evaluate({eta_val, pt, getMuScaleStr(scale)});
+            }
+            // Official Run 3 muon_Z.json.gz stores nominal_DATAeff/nominal_MCeff for 2022-2024;
+            // 2025/2026 share Summer24 MC (passed via mceff_corr) and scale it by nominal +/- syst
+            // so the 1-leg limit reproduces SF +/- syst identically and preserves data/MC syst cancellation.
+            const double mc_eff = (mceff_corr ? *mceff_corr : corr)->evaluate({eta_val, pt, "nominal_MCeff"});
+            if (datatype == "mc")
+                return mc_eff;
+            if (datatype == "data") {
+                const double data_nom = mceff_corr ? (corr->evaluate({eta_val, pt, "nominal"}) * mc_eff)
+                                                   : corr->evaluate({eta_val, pt, "nominal_DATAeff"});
+                if (scale == UncScale::Central)
+                    return std::clamp(data_nom, 0.0, 1.0);
+                const double syst = corr->evaluate({eta_val, pt, "syst"});
+                return std::clamp(data_nom + static_cast<int>(scale) * syst * mc_eff, 0.0, 1.0);
+            }
+            throw std::runtime_error("Unknown datatype");
+        }
+
         float getEff_singleMu(const LorentzVectorM& part_p4,
                               const int& part_decayMode,
                               std::string year,
@@ -206,19 +249,36 @@ namespace correction {
                               std::string Working_Point,
                               UncSource source,
                               UncScale scale,
-                              std::string datatype) const {
-            float eff = 1;
-            const std::string& scale_str = getMuScaleStr(scale);
+                              std::string datatype,
+                              bool clamp_inputs = false) const {
+            const std::string src = getUncSourceName(source);
+            if (mu_uses_sf_file_) {
+                const Correction::Ref* mceff_ptr = mutrg_mceff_corrections_ ? &muTrgCorrections_Mc.at(src) : nullptr;
+                return evalMuTrgEff(muTrgCorrections.at(src), mceff_ptr, part_p4, scale, datatype, clamp_inputs);
+            }
             if (datatype == "data") {
-                eff = muTrgCorrections_Data.at(getUncSourceName(source))
-                          ->evaluate({abs(part_p4.Eta()), part_p4.Pt(), scale_str});
+                return evalMuTrgEff(muTrgCorrections_Data.at(src), nullptr, part_p4, scale, datatype, clamp_inputs);
             } else if (datatype == "mc") {
-                eff = muTrgCorrections_Mc.at(getUncSourceName(source))
-                          ->evaluate({abs(part_p4.Eta()), part_p4.Pt(), scale_str});
+                return evalMuTrgEff(muTrgCorrections_Mc.at(src), nullptr, part_p4, scale, datatype, clamp_inputs);
             } else {
                 throw std::runtime_error("Unknown datatype");
             }
-            return eff;
+        }
+
+        float getEff_singleIsoMu_key(const LorentzVectorM& part_p4,
+                                     const std::string& corr_key,
+                                     UncScale scale,
+                                     const std::string& datatype,
+                                     bool clamp_inputs = false) const {
+            const auto& cset = mutrg_sf_corrections_ ? *mutrg_sf_corrections_ : *mutrgcorrections_;
+            const auto corr = cset.at(corr_key);
+            Correction::Ref mceff_ref;
+            const Correction::Ref* mceff_ptr = nullptr;
+            if (mutrg_mceff_corrections_) {
+                mceff_ref = mutrg_mceff_corrections_->at(corr_key);
+                mceff_ptr = &mceff_ref;
+            }
+            return evalMuTrgEff(corr, mceff_ptr, part_p4, scale, datatype, clamp_inputs);
         }
 
         float getEff_etau_leg_e(const LorentzVectorM& part_p4,
@@ -446,12 +506,13 @@ namespace correction {
         }
 
       private:
-        std::unique_ptr<CorrectionSet> mutrgcorrections_, mutrg_sf_corrections_, etrgcorrections_, tautrgcorrections_,
-            ditauJet_trgcorrections_, etau_trgcorrections_, mutau_trgcorrections_;
+        std::unique_ptr<CorrectionSet> mutrgcorrections_, mutrg_sf_corrections_, mutrg_mceff_corrections_,
+            etrgcorrections_, tautrgcorrections_, ditauJet_trgcorrections_, etau_trgcorrections_, mutau_trgcorrections_;
         std::map<std::string, Correction::Ref> muTrgCorrections, eleTrgCorrections, eleTrgCorrections_Mc,
             eleTrgCorrections_Data, tauTrgCorrections, ditauJet_trgCorrections, etau_trgCorrections_Mc,
             etau_trgCorrections_Data, mutau_trgCorrections_Mc, mutau_trgCorrections_Data, muTrgCorrections_Mc,
             muTrgCorrections_Data;
+        bool mu_uses_sf_file_ = false;
         const std::string campaign_;
     };
 
