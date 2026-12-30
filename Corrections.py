@@ -979,7 +979,13 @@ class Corrections:
                 all_weights.extend(trg_SF_branches)
             elif mode == "efficiency":
                 df, trg_SF_branches = self.trg.getEff(
-                    df, trigger_names, offline_legs, self.trigger_dict
+                    df,
+                    trigger_names,
+                    offline_legs,
+                    self.trigger_dict,
+                    isCentral=isCentral,
+                    return_variations=isCentral and return_variations,
+                    extraFormat=self.to_apply["trigger"].get("extraFormat", {}),
                 )
                 all_weights.extend(trg_SF_branches)
             else:
